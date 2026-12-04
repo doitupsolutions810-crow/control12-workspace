@@ -99,3 +99,7 @@ Generation 8 adds an opt-in SQLite-backed public-key registry, explicit operator
 ## Evolution Mesh Generations 9–14
 
 The integrated reference control plane adds capability-aware scheduling (Gen9), fail-closed sandbox simulation (Gen10), explainable anomaly detection (Gen11), multi-steward recovery approval (Gen12), tenant-scoped app catalog (Gen13), and signed capability-scoped federation (Gen14). See [Generations 9–14](evolution/mesh/GENERATIONS-9-14.md), [implementation](evolution/mesh/evolution_platform.py), and its regression tests. These are local reference implementations: no live remote dispatch, host execution, automatic repair, public marketplace, or production federation is enabled.
+
+## Generation 15: durable authenticated worker service
+
+Generation 15 adds a SQLite-backed tenant-scoped task queue, operator-approved Ed25519 worker enrollment, signed claim/heartbeat/completion requests, timestamp and nonce replay protection, atomic leases, expiry/requeue, idempotent submission, and signed result-digest receipts. The service transports task metadata and content digests only; it does not fetch payloads, execute commands, or start a network listener. See [Generation 15](evolution/mesh/GENERATION-15.md), [worker service](evolution/mesh/worker_service.py), and [tests](evolution/mesh/durable_worker_service_test.py).
