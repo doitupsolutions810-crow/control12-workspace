@@ -24,8 +24,9 @@ def main():
     raises("approval-plan-digest-mismatch",lambda:rc.approve(p,"steward-3","0"*64))
     c=TenantApplicationCatalog();c.publish("tenant-a","app-a","owner",{}, "developer")
     c.publish("tenant-b","app-b","owner",{}, "developer")
+    c.publish("tenant-b","private-app","owner",{}, "developer", visibility="private")
     assert len(c.list_tenant("tenant-a"))==1
-    raises("app-not-found",lambda:c.get("tenant-b","app-b","viewer"))
+    raises("app-not-found",lambda:c.get("tenant-b","private-app","viewer"))
     raises("publisher-role-required",lambda:c.publish("tenant-a","bad","owner",{},"viewer"))
     f=FederationDirectory();k=Ed25519PrivateKey.generate()
     f.enroll_peer("peer-a",public_pem(k),["health-read"],True)
