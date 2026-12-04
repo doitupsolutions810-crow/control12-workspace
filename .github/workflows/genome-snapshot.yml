@@ -116,7 +116,12 @@ jobs:
           if [ -n "$prior" ]; then
             diff_body="$(printf '\n\nPrior generation: %s\nProposed transition: %s -> %s' "$prior" "$prior" "$tag")"
           fi
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "Ratify genome ${GITHUB_SHA:0:12}" \
-            --label "genome-ratification" \
-            --body "$(printf '## Genome Ratification Ballot\n\n- Proposed tag: %s\n- Source commit: %s\n- Mesh Merkle root: %s%s\n\nChamber: review the diff between the prior generation and this tag, then seal ratification via the directive envelope with genome_tag=%s.' "$tag" "$GITHUB_SHA" "$GENOME_ROOT_HASH" "$diff_body" "$tag")"
+          title="Ratify genome ${GITHUB_SHA:0:12}"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number -q '.[0].number // empty')"
+          if [ -z "$existing" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "$title" \
+              --body "$(printf '## Genome Ratification Ballot\n\n- Proposed tag: %s\n- Source commit: %s\n- Mesh Merkle root: %s%s\n\nChamber: review the diff between the prior generation and this tag, then seal ratification via the directive envelope with genome_tag=%s.' "$tag" "$GITHUB_SHA" "$GENOME_ROOT_HASH" "$diff_body" "$tag")"
+          else
+            echo "Ratification issue already open: #${existing}"
+          fi
