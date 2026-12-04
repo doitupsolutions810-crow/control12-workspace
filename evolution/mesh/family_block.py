@@ -44,19 +44,22 @@ class FamilyBlockTrigger:
         self.attest_pipe.seal("family-block-proposed", {"family_id": fam_id, "members": family.member_count})
 
     def on_clean_dispatch(self, op_type):
-        for fam_id, block in self.active_blocks.items():
+        # Lifting removes entries; iterate over a snapshot to avoid mutating the live view.
+        for fam_id, block in list(self.active_blocks.items()):
             if block.active and op_type == block.canonical_shape:
                 block.clean_counter += 1
                 if block.clean_counter >= block.required_windows:
                     self._lift(fam_id)
 
     def on_denial(self, op_type):
-        for fam_id, block in self.active_blocks.items():
+        for fam_id, block in list(self.active_blocks.items()):
             if block.active and op_type == block.canonical_shape:
                 block.clean_counter = 0
 
     def _lift(self, fam_id):
-        block = self.active_blocks[fam_id]
+        block = self.active_blocks.get(fam_id)
+        if block is None:
+            return
         block.active = False
         self.attest_pipe.seal("family-block-lifted", {"family_id": fam_id, "duration": time.time() - block.proposed_at})
         del self.active_blocks[fam_id]
