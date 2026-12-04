@@ -39,6 +39,8 @@ class AnomalyGatedReceiver:
     def receive(self, op_type, reason, peer_id, payload):
         anomalous, fp, count = self.index.is_anomalous(op_type, reason, peer_id)
         if anomalous:
-            self.audit.append({'seal': 'instant-deny', 'fp': fp, 'count': count, 'peer': peer_id})
+            # Seal the transition into the denied state once per active fingerprint window.
+            if count == self.index.threshold:
+                self.audit.append({'seal': 'instant-deny', 'fp': fp, 'count': count, 'peer': peer_id})
             return False, 'anomaly-instant-deny'
         return self.trust_gate.receive(op_type, reason, peer_id, payload)
