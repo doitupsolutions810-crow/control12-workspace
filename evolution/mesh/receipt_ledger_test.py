@@ -66,7 +66,7 @@ def main():
         database = Path(tmp) / "receipts.sqlite"
         ledger = ReceiptLedger(database)
         verifier = DurableExecutionReceiptVerifier(
-            {"worker-18": public_key_pem(key.public_key())}, ledger,
+            {"worker-18": public_key_pem(key)}, ledger,
             max_clock_skew_seconds=5,
         )
         accepted = verifier.verify(receipt, **verify_args(runtime, receipt, digest))
@@ -76,7 +76,7 @@ def main():
 
         # A new verifier process sees the persisted nonce and rejects replay.
         restarted = DurableExecutionReceiptVerifier(
-            {"worker-18": public_key_pem(key.public_key())}, ReceiptLedger(database),
+            {"worker-18": public_key_pem(key)}, ReceiptLedger(database),
             max_clock_skew_seconds=5,
         )
         raises(
@@ -107,7 +107,7 @@ def main():
         tampered_db = Path(tmp) / "tampered.sqlite"
         tampered_ledger = ReceiptLedger(tampered_db)
         tampered_verifier = DurableExecutionReceiptVerifier(
-            {"worker-18": public_key_pem(key.public_key())}, tampered_ledger,
+            {"worker-18": public_key_pem(key)}, tampered_ledger,
             max_clock_skew_seconds=5,
         )
         tampered_verifier.verify(receipt, **verify_args(runtime, receipt, digest))
@@ -125,7 +125,7 @@ def main():
         concurrent_ledger = ReceiptLedger(concurrent_db)
         def attempt(_):
             candidate = DurableExecutionReceiptVerifier(
-                {"worker-18": public_key_pem(key.public_key())},
+                {"worker-18": public_key_pem(key)},
                 concurrent_ledger, max_clock_skew_seconds=5,
             )
             try:
@@ -142,7 +142,7 @@ def main():
         # Scope and signature checks happen before the durable insert.
         fresh_db = Path(tmp) / "scope.sqlite"
         scope_verifier = DurableExecutionReceiptVerifier(
-            {"worker-18": public_key_pem(key.public_key())}, ReceiptLedger(fresh_db)
+            {"worker-18": public_key_pem(key)}, ReceiptLedger(fresh_db)
         )
         bad_args = dict(verify_args(runtime, receipt, digest))
         bad_args["expected_tenant_id"] = "tenant-b"
