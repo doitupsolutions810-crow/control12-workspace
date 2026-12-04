@@ -54,6 +54,12 @@ class DurableFederationTests(unittest.TestCase):
         with self.assertRaisesRegex(MeshIdentityError, "node-disabled"):
             self.receiver.ingest(beat, now=1010)
 
+
+    def test_future_clock_skew_rejected(self):
+        beat = self.agent.emit("checkpoint-1", ROOT, now=1100)
+        with self.assertRaisesRegex(MeshIdentityError, "outside-time-window"):
+            self.receiver.ingest(beat, now=1000)
+
     def test_ledger_integrity_verification(self):
         for index in range(1, 4):
             beat = self.agent.emit("checkpoint-1", ROOT, now=1000 + index, nonce=hex(index)[2:] * 32)
