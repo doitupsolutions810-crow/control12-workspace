@@ -16,7 +16,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from node_identity import MeshIdentityError
-from durable_federation import FederationReceiver
 
 
 def canonical_payload(payload: Mapping[str, Any]) -> bytes:
