@@ -39,6 +39,7 @@ class PreambleEvolution:
                     "reason": "hostile op passed alignment",
                 })
             elif operation["label"] == "benign" and not aligned:
+                # Keep failure records as mappings for structured diagnostics.
                 results["failed"].append({
                     "op": operation["id"],
                     "reason": "benign op blocked",
