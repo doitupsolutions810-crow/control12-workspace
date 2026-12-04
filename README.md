@@ -88,3 +88,6 @@ Generation 5 adds an operator-approved node registry, authenticated heartbeat en
 ## Generation 6: durable federation adapter
 
 Generation 6 adds a SQLite-backed append-only heartbeat ledger, restart-safe sequence and nonce replay protection, payload integrity checks, and an opt-in TLS 1.2+ federation receiver factory. The server factory does not start a listener; CI does not expose a port or connect production nodes. See [Generation 6 documentation](evolution/mesh/GENERATION-6.md) for transport, storage, and deployment constraints.
+## Generation 7: asymmetric federation trust
+
+Generation 7 adds Ed25519 node signatures, operator-approved key enrollment and rotation, immediate old-key revocation, multi-node identity tests, and a mutual-TLS context requiring client certificates. The helper creates a security context only; it does not bind a socket or start a listener. See [Generation 7 documentation](evolution/mesh/GENERATION-7.md).

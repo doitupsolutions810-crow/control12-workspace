@@ -43,6 +43,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install mesh cryptography dependency
+        run: python -m pip install --disable-pip-version-check "cryptography>=43.0.0"
+
       - name: Run Evolution Mesh test scripts
         env:
           PYTHONPATH: evolution/mesh
