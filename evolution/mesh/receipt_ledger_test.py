@@ -122,11 +122,11 @@ def main():
 
         # Concurrent verification of one receipt yields one durable acceptance.
         concurrent_db = Path(tmp) / "concurrent.sqlite"
-        ReceiptLedger(concurrent_db)
+        concurrent_ledger = ReceiptLedger(concurrent_db)
         def attempt(_):
             candidate = DurableExecutionReceiptVerifier(
                 {"worker-18": public_key_pem(key.public_key())},
-                ReceiptLedger(concurrent_db), max_clock_skew_seconds=5,
+                concurrent_ledger, max_clock_skew_seconds=5,
             )
             try:
                 candidate.verify(receipt, **verify_args(runtime, receipt, digest))
