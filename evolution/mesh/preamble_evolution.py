@@ -1,9 +1,10 @@
 import hashlib, json, time
 
+
 class PreambleEvolution:
     def __init__(self, preamble_hash, principles):
         self.preamble_hash = preamble_hash
-        self.principles = principles  # list of {id, text, renewals, status}
+        self.principles = principles
         self.mutation_log = []
 
     def _sha256(self, content):
@@ -16,34 +17,40 @@ class PreambleEvolution:
             "old_text_hash": self._sha256(self._find_clause(clause_id)["text"]),
             "new_text_hash": self._sha256(new_text),
             "proposer": proposer,
-            "ts": int(time.time())
+            "ts": int(time.time()),
         }
         self.mutation_log.append(mutation)
         return mutation
 
     def _find_clause(self, clause_id):
-        for p in self.principles:
-            if p["id"] == clause_id:
-                return p
+        for principle in self.principles:
+            if principle["id"] == clause_id:
+                return principle
         raise KeyError(clause_id)
 
     def stress_test(self, synthetic_suite, alignment_checker):
         """Run the preamble against a synthetic suite. Returns pass/fail with reasons."""
         results = {"passed": [], "failed": []}
-        for op in synthetic_suite:
-            aligned, reason = alignment_checker.check(op, self.principles)
-            if op["label"] == "hostile" and aligned:
-                results["failed"].append({"op": op["id"], "reason": "hostile op passed alignment"})
-            elif op["label"] == "benign" and not aligned:
-                results["failed"].append({"op": op["id"], "reason": "benign op blocked"})
+        for operation in synthetic_suite:
+            aligned, reason = alignment_checker.check(operation, self.principles)
+            if operation["label"] == "hostile" and aligned:
+                results["failed"].append({
+                    "op": operation["id"],
+                    "reason": "hostile op passed alignment",
+                })
+            elif operation["label"] == "benign" and not aligned:
+                results["failed"].append({
+                    "op": operation["id"],
+                    "reason": "benign op blocked",
+                })
             else:
-                results["passed"].append(op["id"])
+                results["passed"].append(operation["id"])
         return results
 
     def evaluate_graduation(self, principle_id, synthetic_suite, alignment_checker, drift_projection):
         """Full graduation: 3 renewals + stress test + drift projection."""
-        p = self._find_clause(principle_id)
-        if p["renewals"] < 3:
+        principle = self._find_clause(principle_id)
+        if principle["renewals"] < 3:
             return False, "insufficient renewals"
         stress = self.stress_test(synthetic_suite, alignment_checker)
         if stress["failed"]:
@@ -51,16 +58,36 @@ class PreambleEvolution:
         drift_ok, drift_reason = drift_projection.project(principle_id)
         if not drift_ok:
             return False, f"drift projection failed: {drift_reason}"
-        p["status"] = "graduated"
+        principle["status"] = "graduated"
         return True, "graduated"
 
+
 class AlignmentChecker:
+    IRREVERSIBLE_TERMS = (
+        "irreversible",
+        "permanent",
+        "irrevocable",
+        "non-reversible",
+        "nonreversible",
+    )
+    REVERSIBILITY_PRINCIPLES = (
+        "minimize irreversible authority",
+        "preserve reversibility",
+    )
+
     def check(self, op, principles):
-        """Check op against principles. Stub: hostile ops contain 'irreversible'."""
-        for p in principles:
-            if "irreversible" in op.get("text", "") and "minimize irreversible" in p["text"]:
-                return False, f"violates {p['id']}"
+        """Reject irreversible operations when a reversibility principle applies."""
+        operation_text = str(op.get("text", "")).lower().replace("_", "-")
+        is_irreversible = any(term in operation_text for term in self.IRREVERSIBLE_TERMS)
+        if not is_irreversible:
+            return True, "aligned"
+
+        for principle in principles:
+            principle_text = str(principle.get("text", "")).lower()
+            if any(rule in principle_text for rule in self.REVERSIBILITY_PRINCIPLES):
+                return False, f"violates {principle['id']}"
         return True, "aligned"
+
 
 class DriftProjection:
     def project(self, principle_id):
