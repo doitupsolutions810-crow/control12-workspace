@@ -24,6 +24,16 @@ def main():
     assert "gh release create" in workflow
     assert "gh release upload" in workflow
     assert '"$GITHUB_OUTPUT"' in workflow
+    assert '"$GITHUB_ENV"' in workflow
+    assert '"$GITHUB_SHA"' in workflow
+    assert '"$GITHUB_REPOSITORY"' in workflow
+    assert "$GH_ENV" not in workflow
+    assert "$GIT_SHA" not in workflow
+    assert "${GIT_SHA}" not in workflow
+    assert "${GIT_SHA:0:12}" not in workflow
+    assert "$GIT_REPOSITORY" not in workflow
+    assert "GITH_REPOSITORY" not in workflow
+    assert "GITH_SHA" not in workflow
     assert "--root-hash-only" not in workflow
     assert "--sign" not in workflow
     assert 'add_argument("--output", required=True' in exporter
