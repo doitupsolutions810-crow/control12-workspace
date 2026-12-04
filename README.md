@@ -91,3 +91,7 @@ Generation 6 adds a SQLite-backed append-only heartbeat ledger, restart-safe seq
 ## Generation 7: asymmetric federation trust
 
 Generation 7 adds Ed25519 node signatures, operator-approved key enrollment and rotation, immediate old-key revocation, multi-node identity tests, and a mutual-TLS context requiring client certificates. The helper creates a security context only; it does not bind a socket or start a listener. See [Generation 7 documentation](evolution/mesh/GENERATION-7.md).
+
+## Generation 8: durable governance and audit
+
+Generation 8 adds an opt-in SQLite-backed public-key registry, explicit operator-attributed enrollment and rotation, key revocation and disablement, a hash-chained audit trail with optional Ed25519 signatures, and a deterministic three-node staging rehearsal. The registry is a local single-writer reference adapter, not a distributed production database. See [Generation 8 documentation](evolution/mesh/GENERATION-8.md).
