@@ -1,6 +1,11 @@
 name: Rootless OCI host rehearsal
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'evolution/mesh/oci_live_host_rehearsal.py'
+      - '.github/workflows/rootless-oci-host-rehearsal.yml'
   workflow_dispatch:
 
 permissions:

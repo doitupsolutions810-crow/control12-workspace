@@ -10,6 +10,8 @@ def main():
     script = SCRIPT.read_text(encoding="utf-8")
     doc = DOC.read_text(encoding="utf-8")
     assert "workflow_dispatch:" in workflow
+    assert "branches: [main]" in workflow
+    assert "'evolution/mesh/oci_live_host_rehearsal.py'" in workflow
     assert "runs-on: [self-hosted, linux, control12, rootless-podman]" in workflow
     assert "ref: main" in workflow
     for key in ("C12_WORKER_IMAGE", "C12_SECCOMP_PROFILE", "C12_SECCOMP_SHA256"):
