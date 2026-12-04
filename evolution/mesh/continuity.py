@@ -1,10 +1,9 @@
-"""Generation-2 checkpoint continuity, divergence detection, and sandbox recovery.
+"""Checkpoint continuity, divergence detection, and sandbox-only recovery.
 
-This module verifies the existing mesh-export/v1 format. Sigstore provenance is
-verified by the caller (for example, with `gh attestation verify`); a
-`provenance_verified=True` value must only be supplied after that independent
-verification has succeeded. Recovery writes only to an explicitly supplied
-in-memory sandbox mapping and never modifies a live filesystem or remote node.
+Trusted registration requires a process-local receipt from attestation_verifier,
+which performs GitHub's cryptographic provenance verification and binds the
+result to the exact export bytes, source commit, repository, ref, and workflow.
+Recovery mutates only an explicitly supplied in-memory staging mapping.
 """
 from __future__ import annotations
 
