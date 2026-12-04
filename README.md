@@ -66,6 +66,14 @@ python -B evolution/mesh/checkpoint_import.py \
 
 The importer runs a controlled staging drill entirely in memory: it creates divergence, detects it, applies a one-use recovery plan, and verifies convergence. It does not write to a live node or alter checkout files. For provenance verification, the importer uses the GitHub CLI's `gh attestation verify` command with repository, signer workflow, source ref, and source commit constraints.
 
+## Generation 4: autonomous staging worker
+
+The checkpoint workflow now runs on pushes to `main`, daily at 03:17 UTC, and by manual dispatch. After publishing a checkpoint, it starts a second independent GitHub-hosted runner. That runner checks out the exact commit, downloads the release manifest, independently verifies its GitHub attestation, imports it, and runs the divergence/recovery/convergence drill. Results are recorded in the worker job summary.
+
+Autonomy is enabled only for ephemeral CI and disposable staging fixtures. Production-node access, production filesystem or topology changes, secret management, pull-request merges, and application deployment remain disabled. The worker is ephemeral; this does not provision a persistent host or establish a live multi-node mesh.
+
+See [Generation 4 autonomy boundaries and operator controls](evolution/mesh/AUTONOMY.md).
+
 ## Control12 bounds
 
 - Production fabric apply remains disabled by default
