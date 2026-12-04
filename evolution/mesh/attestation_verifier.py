@@ -90,6 +90,7 @@ def verify_attestation(
         "--signer-workflow", signer_workflow,
         "--source-ref", source_ref,
         "--source-digest", source_commit,
+        "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
         "--format", "json",
     )
     try:
@@ -117,6 +118,35 @@ def verify_attestation(
         raise AttestationVerificationError("gh returned no verified attestations")
 
     artifact_digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    validated = False
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        verification = item.get("verificationResult")
+        if not isinstance(verification, dict):
+            continue
+        signature = verification.get("signature")
+        certificate = signature.get("certificate") if isinstance(signature, dict) else None
+        statement = verification.get("statement")
+        if not isinstance(certificate, dict) or not isinstance(statement, dict):
+            continue
+        if statement.get("predicateType") != "https://slsa.dev/provenance/v1":
+            continue
+        subjects = statement.get("subject")
+        if not isinstance(subjects, list):
+            continue
+        if any(
+            isinstance(subject, dict)
+            and isinstance(subject.get("digest"), dict)
+            and subject["digest"].get("sha256") == artifact_digest
+            for subject in subjects
+        ):
+            validated = True
+            break
+    if not validated:
+        raise AttestationVerificationError(
+            "gh result did not bind a verified GitHub certificate and SLSA subject digest to this artifact"
+        )
     return VerifiedAttestation(
         artifact_sha256=artifact_digest,
         repository=repository,
