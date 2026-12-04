@@ -85,3 +85,6 @@ Control704 · Avrone Due’Krey · Control12-lattice-op
 ## Generation 5: node identity and liveness
 
 Generation 5 adds an operator-approved node registry, authenticated heartbeat envelopes, monotonic sequence and replay checks, stale-node detection, and threshold-based steward approval for recovery intent. The approval gate does not execute repairs or access production systems. The dependency-free reference implementation and test suite are documented in [Generation 5](evolution/mesh/GENERATION-5.md). Live node transport, persistent hosts, production credentials, and production writes remain unprovisioned and disabled.
+## Generation 6: durable federation adapter
+
+Generation 6 adds a SQLite-backed append-only heartbeat ledger, restart-safe sequence and nonce replay protection, payload integrity checks, and an opt-in TLS 1.2+ federation receiver factory. The server factory does not start a listener; CI does not expose a port or connect production nodes. See [Generation 6 documentation](evolution/mesh/GENERATION-6.md) for transport, storage, and deployment constraints.
