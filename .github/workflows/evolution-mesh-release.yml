@@ -70,6 +70,21 @@ jobs:
           test -s "${BUNDLE_PATH}"
           cp "${BUNDLE_PATH}" dist/mesh-export.attestation.json
 
+      - name: Verify provenance and rehearse staging recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROL12_GOVERNANCE_KEY: ${{ secrets.CONTROL12_GOVERNANCE_KEY }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python -B evolution/mesh/checkpoint_import.py \
+            --export dist/mesh-export.json \
+            --repo "${GITHUB_REPOSITORY}" \
+            --repo-root . \
+            --source-ref refs/heads/main \
+            --checkpoint-id "mesh-${GITHUB_SHA}" \
+            --node-id staging-node
+
       - name: Publish commit-tagged GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
