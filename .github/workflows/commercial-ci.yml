@@ -37,6 +37,31 @@ jobs:
           echo "runner_input=${{ github.event.inputs.runner || 'hosted' }}"
           echo "runner=${RUNNER_NAME:-none} os=${RUNNER_OS:-none}"
           ls -la
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Evolution Mesh test scripts
+        env:
+          PYTHONPATH: evolution/mesh
+          PYTHONDONTWRITEBYTECODE: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r -d '' test_file; do
+            echo "::group::${test_file}"
+            python -B "${test_file}"
+            echo "::endgroup::"
+            count=$((count + 1))
+          done < <(find evolution/mesh -maxdepth 1 -type f \( -name '*-test.py' -o -name '*_test.py' \) -print0 | sort -z)
+          if [ "${count}" -eq 0 ]; then
+            echo "No Evolution Mesh test scripts were found."
+            exit 1
+          fi
+          echo "Executed ${count} Evolution Mesh test scripts."
       - name: Fail closed if commercial secrets missing
         if: ${{ github.event.inputs.mode == 'commercial' }}
         run: |
