@@ -5,65 +5,97 @@ on:
     branches: [main]
     paths:
       - 'evolution/mesh/**'
+      - '.github/workflows/genome-snapshot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: genome-snapshot-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   snapshot:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
+      - name: Check out exact source commit
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
-      - name: Run export script
+      - name: Export deterministic mesh manifest
         id: export
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          CONTROL12_GOVERNANCE_KEY: ${{ secrets.CONTROL12_GOVERNANCE_KEY }}
+        shell: bash
         run: |
-          cd evolution/mesh
-          python export_script.py --output /tmp/genome.zip --sign
-          ROOT_HASH=$(python export_script.py --root-hash-only)
-          echo "root_hash=$ROOT_HASH" >> $GIT_OUTPUT
-          echo "GENOME_ROOT_HASH=$ROOT_HASH" >> $GITHUB_ENV
+          set -euo pipefail
+          python -B evolution/mesh/export_script.py \
+            --root evolution/mesh \
+            --output "$RUNNER_TEMP/mesh-export.json" \
+            --preamble-path evolution/mesh/preamble.py
+          test -s "$RUNNER_TEMP/mesh-export.json"
+          ROOT_HASH="$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["merkle_root"])' "$RUNNER_TEMP/mesh-export.json")"
+          echo "root_hash=${ROOT_HASH}" >> "$GITHUB_OUTPUT"
+          echo "GENOME_ROOT_HASH=${ROOT_HASH}" >> "$GITHUB_ENV"
 
-      - name: Extract commit short SHA
-        id: sha
-        run: echo "short=$(git rev-parse --short HEAD)" >> $GIT_OUTPUT
+      - name: Package full mesh source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd evolution/mesh
+            zip -q -r "$RUNNER_TEMP/genome.zip" . \
+              -x '*/__pycache__/*' '*.pyc'
+          )
+          test -s "$RUNNER_TEMP/genome.zip"
 
-      - name: Create release tag
-        uses: actions/github-script@v7
+      - name: Attest genome archive
+        id: attest
+        uses: actions/attest@v4
         with:
-          script: |
-            const fs = require('fs');
-            const sha = context.sha;
-            const shortSha = sha.slice(0, 7);
-            const rootHash = process.env.GENOME_ROOT_HASH;
-            const tag = `genome-v${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`;
+          subject-path: ${{ runner.temp }}/genome.zip
 
-            const release = await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              name: `Genome Snapshot ${shortSha}`,
-              body: `## Genome Snapshot\n\n**Commit:** \`$\{shortSha}\`\n**Merkle Root:** \`$\{rootHash}\`\n**Branch:** main\n\nThis release packages the full evolution/mesh tree as a self-attesting archive. The bootstrap token binds the root hash to the governance key, so any receiving node can verify integrity before bootstrapping.\n\nDownload the genome.zip asset attached to this release to seed a child mesh with the parent's accumulated wisdom — preamble, graduated principles, precedent corpus, and anomaly family centroids included.`,
-              draft: false,
-              prerelease: false,
-              target_commitish: 'main'
-            });
+      - name: Preserve Sigstore attestation bundle
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$BUNDLE_PATH"
+          cp "$BUNDLE_PATH" "$RUNNER_TEMP/genome.zip.attestation.json"
 
-            // Upload the genome.zip as a release asset
-            const zipBuffer = fs.readFileSync('/tmp/genome.zip);
-            await github.rest.repos.uploadReleaseAsset({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: release.data.id,
-              name: 'genome.zip",
-              data: zipBuffer
-            });
-
-            console.log(`Release created: ${tag} with root hash ${rootHash}`);
+      - name: Publish commit-bound Genome Snapshot release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GENOME_ROOT_HASH: ${{ steps.export.outputs.root_hash }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="genome-${GITHUB_SHA}"
+          notes="$(printf 'Genome Snapshot\n\n- Source commit: %s\n- Mesh Merkle root: %s\n- Archive: full evolution/mesh source tree\n- Archive provenance: GitHub artifact attestation\n\nVerify the archive with: gh attestation verify genome.zip --repo %s' \
+            "$GITHUB_SHA" "$GENOME_ROOT_HASH" "$GITHUB_REPOSITORY")"
+          assets=(
+            "$RUNNER_TEMP/genome.zip"
+            "$RUNNER_TEMP/mesh-export.json"
+            "$RUNNER_TEMP/genome.zip.attestation.json"
+          )
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" \
+              --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" "${assets[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "Genome Snapshot ${GITHUB_SHA:0:12}" \
+              --notes "$notes" \
+              --repo "$GITHUB_REPOSITORY"
+          fi
