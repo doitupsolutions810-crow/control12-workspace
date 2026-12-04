@@ -95,3 +95,7 @@ Generation 7 adds Ed25519 node signatures, operator-approved key enrollment and 
 ## Generation 8: durable governance and audit
 
 Generation 8 adds an opt-in SQLite-backed public-key registry, explicit operator-attributed enrollment and rotation, key revocation and disablement, a hash-chained audit trail with optional Ed25519 signatures, and a deterministic three-node staging rehearsal. The registry is a local single-writer reference adapter, not a distributed production database. See [Generation 8 documentation](evolution/mesh/GENERATION-8.md).
+
+## Evolution Mesh Generations 9–14
+
+The integrated reference control plane adds capability-aware scheduling (Gen9), fail-closed sandbox simulation (Gen10), explainable anomaly detection (Gen11), multi-steward recovery approval (Gen12), tenant-scoped app catalog (Gen13), and signed capability-scoped federation (Gen14). See [Generations 9–14](evolution/mesh/GENERATIONS-9-14.md), [implementation](evolution/mesh/evolution_platform.py), and its regression tests. These are local reference implementations: no live remote dispatch, host execution, automatic repair, public marketplace, or production federation is enabled.
