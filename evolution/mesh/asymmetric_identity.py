@@ -8,7 +8,6 @@ import re
 import ssl
 import time
 from dataclasses import dataclass
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -190,11 +189,3 @@ def make_mutual_tls_context(certfile: str, keyfile: str, client_ca_file: str) ->
     return context
 
 
-def make_mutual_tls_server(receiver: AsymmetricFederationReceiver, host: str, port: int,
-                           certfile: str, keyfile: str, client_ca_file: str) -> ThreadingHTTPServer:
-    """Build but do not start a server; application must explicitly attach the handler and serve."""
-    context = make_mutual_tls_context(certfile, keyfile, client_ca_file)
-    server = ThreadingHTTPServer((host, port), __import__("http.server", fromlist=["BaseHTTPRequestHandler"]).BaseHTTPRequestHandler)
-    server.server_close()
-    # Deliberately return only the validated security context. No listener is bound.
-    return context
