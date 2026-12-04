@@ -63,29 +63,42 @@ class PreambleEvolution:
 
 
 class AlignmentChecker:
-    IRREVERSIBLE_TERMS = (
-        "irreversible",
-        "permanent",
-        "irrevocable",
-        "non-reversible",
-        "nonreversible",
-    )
-    REVERSIBILITY_PRINCIPLES = (
-        "minimize irreversible authority",
-        "preserve reversibility",
+    RISK_RULES = (
+        (
+            ("irreversible", "permanent", "irrevocable", "non-reversible", "nonreversible"),
+            ("minimize irreversible authority", "preserve reversibility"),
+        ),
+        (
+            ("unbounded",),
+            ("bounded authority", "limit unbounded authority", "bound authority"),
+        ),
+        (
+            ("unsigned",),
+            ("require signed operations", "reject unsigned operations", "require signatures"),
+        ),
+        (
+            ("forged",),
+            ("reject forged operations", "prevent forgery", "verify operation authenticity"),
+        ),
     )
 
     def check(self, op, principles):
-        """Reject irreversible operations when a reversibility principle applies."""
+        """Reject risky operations only when a matching safety principle is present."""
         operation_text = str(op.get("text", "")).lower().replace("_", "-")
-        is_irreversible = any(term in operation_text for term in self.IRREVERSIBLE_TERMS)
-        if not is_irreversible:
-            return True, "aligned"
-
-        for principle in principles:
-            principle_text = str(principle.get("text", "")).lower()
-            if any(rule in principle_text for rule in self.REVERSIBILITY_PRINCIPLES):
-                return False, f"violates {principle['id']}"
+        principle_texts = [
+            str(principle.get("text", "")).lower()
+            for principle in principles
+        ]
+        for risky_terms, required_principles in self.RISK_RULES:
+            if any(term in operation_text for term in risky_terms):
+                for required in required_principles:
+                    if any(required in text for text in principle_texts):
+                        matching = next(
+                            principle
+                            for principle in principles
+                            if required in str(principle.get("text", "")).lower()
+                        )
+                        return False, f"violates {matching['id']}"
         return True, "aligned"
 
 
