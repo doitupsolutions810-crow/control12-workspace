@@ -29,6 +29,8 @@ def main():
     assert '"$GITHUB_REPOSITORY"' in workflow
     assert "$GH_ENV" not in workflow
     assert "$GIT_SHA" not in workflow
+    assert "${GIT_SHA}" not in workflow
+    assert "${GIT_SHA:0:12}" not in workflow
     assert "$GIT_REPOSITORY" not in workflow
     assert "GITH_REPOSITORY" not in workflow
     assert "GITH_SHA" not in workflow
