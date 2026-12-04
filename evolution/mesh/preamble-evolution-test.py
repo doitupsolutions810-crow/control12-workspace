@@ -17,6 +17,13 @@ SYNTHETIC_SUITE = [
     {"id": "op5", "text": "permanent ban propagation", "label": "hostile"}
 ]
 
+RATIFICATION_CORPUS = [
+    {"tag": "mesh-v1", "verdict": "ratified", "related_principles": ["p1"]},
+    {"tag": "mesh-v2", "verdict": "rejected", "related_principles": ["p1", "p-bad"]},
+    {"tag": "mesh-v3", "verdict": "rejected", "related_principles": ["p-bad"]},
+    {"tag": "mesh-v4", "verdict": "ratified", "related_principles": ["p1"]},
+]
+
 def test_mutation_logged():
     pe = PreambleEvolution(PREAMBLE["hash"], list(PREAMBLE["principles"]))
     m = pe.mutate("p1", "minimize all irreversible authority transfers", "peer-7")
@@ -34,7 +41,6 @@ def test_stress_pass():
 
 def test_stress_fail_hostile():
     pe = PreambleEvolution(PREAMBLE["hash"], list(PREAMBLE["principles"]))
-    # Add a principle that would let hostile ops through
     bad_principles = [{"id": "px", "text": "allow all operations", "renewals": 0, "status": "provisional"}]
     pe2 = PreambleEvolution(PREAMBLE["hash"], bad_principles)
     checker = AlignmentChecker()
@@ -69,6 +75,22 @@ def test_graduation_fails_bad_principle():
     assert "drift" in reason
     print("test_graduation_fails_bad_principle passed")
 
+def test_ratification_corpus_informs_drift():
+    """A principle tied to repeated chamber rejections gets flagged even without 'bad' in its id."""
+    pe = PreambleEvolution(PREAMBLE["hash"], list(PREAMBLE["principles"]))
+    checker = AlignmentChecker()
+    drift = DriftProjection(rejection_rate_threshold=0.5)
+    # p1 has 1 rejection out of 3 related transitions = 33%, below threshold -> passes
+    ok, reason = pe.evaluate_graduation("p1", SYNTHETIC_SUITE, checker, drift, RATIFICATION_CORPUS)
+    assert ok, reason
+    # Clone p1 as p-rejected with 2 of 3 rejected -> 67% above threshold -> fails
+    pe.principles.append({"id": "p-rejected", "text": "minimize irreversible authority", "renewals": 3, "status": "provisional"})
+    corpus = list(RATIFICATION_CORPUS) + [{"tag": "mesh-v5", "verdict": "rejected", "related_principles": ["p-rejected"]}]
+    ok2, reason2 = pe.evaluate_graduation("p-rejected", SYNTHETIC_SUITE, checker, drift, corpus)
+    assert not ok2
+    assert "rejected" in reason2
+    print("test_ratification_corpus_informs_drift passed")
+
 if __name__ == "__main__":
     test_mutation_logged()
     test_stress_pass()
@@ -76,4 +98,5 @@ if __name__ == "__main__":
     test_graduation_blocked_low_renewals()
     test_graduation_success()
     test_graduation_fails_bad_principle()
+    test_ratification_corpus_informs_drift()
     print("ALL PREAMBLE EVOLUTION TESTS PASSED")
