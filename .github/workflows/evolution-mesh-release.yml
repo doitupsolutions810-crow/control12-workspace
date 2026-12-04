@@ -3,7 +3,13 @@ name: Evolution Mesh generational checkpoint
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: evolution-mesh-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -115,3 +121,61 @@ jobs:
               --notes "${notes}" \
               --repo "${GITHUB_REPOSITORY}"
           fi
+
+  staging-worker:
+    name: Independent autonomous staging worker
+    needs: checkpoint
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Check out the exact attested source commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download the published checkpoint from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "mesh-${GITHUB_SHA}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --pattern mesh-export.json \
+            --dir dist
+          test -s dist/mesh-export.json
+
+      - name: Independently verify provenance and rehearse recovery
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROL12_GOVERNANCE_KEY: ${{ secrets.CONTROL12_GOVERNANCE_KEY }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python -B evolution/mesh/checkpoint_import.py \
+            --export dist/mesh-export.json \
+            --repo "${GITHUB_REPOSITORY}" \
+            --repo-root . \
+            --source-ref refs/heads/main \
+            --checkpoint-id "worker-${GITHUB_SHA}" \
+            --node-id "ephemeral-runner-${GITHUB_RUN_ID}"
+
+      - name: Record autonomous staging result
+        if: always()
+        run: |
+          {
+            echo "## Autonomous staging worker"
+            echo "- Runner: separate GitHub-hosted job"
+            echo "- Source commit: ${GITHUB_SHA}"
+            echo "- Scope: disposable staging only"
+            echo "- Production writes: disabled"
+          } >> "$GITHUB_STEP_SUMMARY"
