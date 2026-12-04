@@ -103,10 +103,99 @@ def test_staging_drill_requires_non_preamble_source():
         assert "non-preamble" in str(exc)
 
 
+def test_importer_verifies_release_then_runs_git_backed_staging_drill():
+    import subprocess
+    from pathlib import Path
+    from checkpoint_import import import_attested_checkpoint
+
+    with tempfile.TemporaryDirectory() as directory:
+        repo_root = Path(directory)
+        mesh_root = repo_root / "evolution" / "mesh"
+        mesh_root.mkdir(parents=True)
+        source_files = {
+            "preamble.py": b"POLICY = 'preserve-reversibility'\\n",
+            "service.py": b"status = 'healthy'\\n",
+            "routing.py": b"route = 'trusted'\\n",
+        }
+        for name, content in source_files.items():
+            (mesh_root / name).write_bytes(content)
+
+        subprocess.run(["git", "-C", str(repo_root), "init"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo_root), "config", "user.name", "Mesh Test"], check=True)
+        subprocess.run(["git", "-C", str(repo_root), "config", "user.email", "mesh-test@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(repo_root), "add", "evolution/mesh"], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo_root), "commit", "-m", "test checkpoint source"],
+            check=True,
+            capture_output=True,
+        )
+        commit = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+        export_data = ExportScript(
+            mesh_root,
+            GOVERNANCE_KEY,
+            hashlib.sha256(source_files["preamble.py"]).hexdigest(),
+        ).export(commit=commit)
+        artifact = repo_root / "mesh-export.json"
+        artifact.write_text(
+            json.dumps(export_data, indent=2, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
+
+        def fake_runner(command, **kwargs):
+            digest = hashlib.sha256(Path(command[3]).read_bytes()).hexdigest()
+            return SimpleNamespace(stdout=json.dumps([{
+                "verificationResult": {
+                    "signature": {"certificate": {"subject": "github-actions"}},
+                    "statement": {
+                        "predicateType": "https://slsa.dev/provenance/v1",
+                        "subject": [{
+                            "name": "mesh-export.json",
+                            "digest": {"sha256": digest},
+                        }],
+                    },
+                }
+            }]))
+
+        def fake_verifier(artifact_path, **kwargs):
+            return verify_attestation(
+                artifact_path, **kwargs, runner=fake_runner
+            )
+
+        prior_key = os.environ.get("CONTROL12_GOVERNANCE_KEY")
+        os.environ["CONTROL12_GOVERNANCE_KEY"] = GOVERNANCE_KEY
+        try:
+            result = import_attested_checkpoint(
+                artifact,
+                repository=REPOSITORY,
+                repo_root=repo_root,
+                source_ref=SOURCE_REF,
+                checkpoint_id="test-git-import",
+                attestation_verifier=fake_verifier,
+            )
+        finally:
+            if prior_key is None:
+                os.environ.pop("CONTROL12_GOVERNANCE_KEY", None)
+            else:
+                os.environ["CONTROL12_GOVERNANCE_KEY"] = prior_key
+
+        assert result["status"] == "imported-and-rehearsed"
+        assert result["commit"] == commit
+        assert result["attestation_verified"] is True
+        assert result["staging_drill"]["before"] == "divergent"
+        assert result["staging_drill"]["after"] == "in-sync"
+
+
 if __name__ == "__main__":
     tests = [
         test_staging_node_diverges_then_recovers_and_converges,
         test_staging_drill_requires_non_preamble_source,
+        test_importer_verifies_release_then_runs_git_backed_staging_drill,
     ]
     for test in tests:
         test()
