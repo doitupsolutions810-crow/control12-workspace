@@ -1,4 +1,5 @@
 """Unit tests for independent GitHub artifact-attestation verification."""
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -26,7 +27,17 @@ def test_verification_pins_all_expected_identities_and_bytes():
         def runner(command, **kwargs):
             captured["command"] = command
             captured["kwargs"] = kwargs
-            return SimpleNamespace(stdout='[{"verificationResult":"PASS"}]')
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            result = [{
+                "verificationResult": {
+                    "signature": {"certificate": {"subject": "github-actions"}},
+                    "statement": {
+                        "predicateType": "https://slsa.dev/provenance/v1",
+                        "subject": [{"name": "mesh-export.json", "digest": {"sha256": digest}}],
+                    },
+                }
+            }]
+            return SimpleNamespace(stdout=json.dumps(result))
 
         receipt = verify_attestation(
             artifact,
@@ -41,6 +52,7 @@ def test_verification_pins_all_expected_identities_and_bytes():
         assert command[command.index("--signer-workflow") + 1] == WORKFLOW
         assert command[command.index("--source-ref") + 1] == SOURCE_REF
         assert command[command.index("--source-digest") + 1] == COMMIT
+        assert command[command.index("--cert-oidc-issuer") + 1] == "https://token.actions.githubusercontent.com"
         assert captured["kwargs"]["check"] is True
         assert is_verified_attestation(
             receipt,
@@ -117,7 +129,7 @@ def test_workflow_and_ref_are_pinned():
                 verify_attestation(
                     artifact,
                     **values,
-                    runner=lambda *args, **kwargs: SimpleNamespace(stdout='[{}]'),
+                    runner=lambda *args, **kwargs: SimpleNamespace(stdout='[{"verificationResult":{"signature":{"certificate":{}},"statement":{"predicateType":"https://slsa.dev/provenance/v1","subject":[{"digest":{"sha256":"%s"}}]}}}]' % ("0" * 64)),
                 )
                 raise AssertionError("unexpected identity configuration must fail closed")
             except AttestationVerificationError:
