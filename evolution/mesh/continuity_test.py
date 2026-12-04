@@ -1,8 +1,10 @@
 """Tests for generation-2 mesh checkpoint continuity and sandbox recovery."""
+import hashlib
 import json
 import os
 import shutil
 import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 from attestation_verifier import verify_attestation
@@ -22,7 +24,17 @@ def fake_gh_runner(command, **kwargs):
     assert command[command.index("--signer-workflow") + 1] == SIGNER_WORKFLOW
     assert command[command.index("--source-ref") + 1] == SOURCE_REF
     assert "--format" in command and command[command.index("--format") + 1] == "json"
-    return SimpleNamespace(stdout='[{"verificationResult":"PASS"}]')
+    digest = hashlib.sha256(Path(command[3]).read_bytes()).hexdigest()
+    result = [{
+        "verificationResult": {
+            "signature": {"certificate": {"subject": "github-actions"}},
+            "statement": {
+                "predicateType": "https://slsa.dev/provenance/v1",
+                "subject": [{"name": "mesh-export.json", "digest": {"sha256": digest}}],
+            },
+        }
+    }]
+    return SimpleNamespace(stdout=json.dumps(result))
 
 
 def make_export(files, commit, governance_key=GOVERNANCE_KEY):
