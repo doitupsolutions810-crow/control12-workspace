@@ -11,12 +11,14 @@ from __future__ import annotations
 import copy
 import hashlib
 import hmac
+import json
 import re
 import secrets
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Mapping
 
+from attestation_verifier import VerifiedAttestation, is_verified_attestation
 from export_script import ExportVerifier
 
 
@@ -136,21 +138,36 @@ class MeshContinuity:
         export_data: Mapping[str, Any],
         file_contents: Mapping[str, str | bytes],
         *,
-        provenance_verified: bool,
+        attestation: VerifiedAttestation,
+        repository: str,
+        source_ref: str,
+        signer_workflow: str,
         checkpoint_id: str | None = None,
     ) -> VerifiedCheckpoint:
-        """Register a trusted release after independent provenance verification."""
+        """Register only an export bound to a successful GitHub provenance verification."""
         if not isinstance(node_id, str) or not node_id.strip():
             raise ContinuityError("node_id is required")
-        if provenance_verified is not True:
-            raise ContinuityError(
-                "checkpoint is not trusted: verify its GitHub/Sigstore provenance first"
-            )
-        root, normalized_files = self._verify_export(export_data, file_contents)
+        if not isinstance(export_data, Mapping):
+            raise ContinuityError("export_data must be a mapping")
+        artifact_bytes = (
+            json.dumps(dict(export_data), indent=2, sort_keys=True) + "\\n"
+        ).encode("utf-8")
+        artifact_digest = hashlib.sha256(artifact_bytes).hexdigest()
         commit = export_data.get("commit")
         if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise ContinuityError("checkpoint must be bound to a full Git commit SHA")
-
+        if not is_verified_attestation(
+            attestation,
+            artifact_sha256=artifact_digest,
+            repository=repository,
+            source_commit=commit,
+            source_ref=source_ref,
+            signer_workflow=signer_workflow,
+        ):
+            raise ContinuityError(
+                "checkpoint is not trusted: matching GitHub/Sigstore verification receipt required"
+            )
+        root, normalized_files = self._verify_export(export_data, file_contents)
         identity = checkpoint_id or commit
         if not isinstance(identity, str) or not identity.strip():
             raise ContinuityError("checkpoint_id is required")
