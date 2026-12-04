@@ -107,3 +107,8 @@ Generation 15 adds a SQLite-backed tenant-scoped task queue, operator-approved E
 ## Generation 16: authenticated API boundary
 
 Generation 16 adds a framework-neutral WSGI application factory for tenant-authenticated task submission/status and signed worker claim/heartbeat/completion routes. It applies strict JSON limits and response headers, and does not start a listener or execute task payloads. Production identity verification, TLS, rate limiting and managed storage remain deployment requirements. See [Generation 16](evolution/mesh/GENERATION-16.md), [gateway](evolution/mesh/gateway.py), and [tests](evolution/mesh/gateway_test.py).
+
+
+## Generation 17: policy-gated isolated worker runtime
+
+Generation 17 adds a bounded in-memory reference executor with a strict built-in workload allowlist, tenant and artifact digest checks, resource ceilings, and Ed25519-signed execution receipts with replay verification. It does not run arbitrary code, shell commands, containers, network requests, or filesystem operations. The receipt replay cache is process-local; OS-level isolation and durable production controls remain deployment requirements. See [Generation 17](evolution/mesh/GENERATION-17.md), [runtime](evolution/mesh/isolated_runtime.py), and [tests](evolution/mesh/isolated_runtime_test.py).
