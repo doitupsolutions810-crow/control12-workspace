@@ -82,3 +82,6 @@ See [Generation 4 autonomy boundaries and operator controls](evolution/mesh/AUTO
 - Cryptographic governance (receipts, epochs) — not promises
 
 Control704 · Avrone Due’Krey · Control12-lattice-op
+## Generation 5: node identity and liveness
+
+Generation 5 adds an operator-approved node registry, authenticated heartbeat envelopes, monotonic sequence and replay checks, stale-node detection, and threshold-based steward approval for recovery intent. The approval gate does not execute repairs or access production systems. The dependency-free reference implementation and test suite are documented in [Generation 5](evolution/mesh/GENERATION-5.md). Live node transport, persistent hosts, production credentials, and production writes remain unprovisioned and disabled.
