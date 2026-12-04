@@ -1,13 +1,31 @@
 """Tests for generation-2 mesh checkpoint continuity and sandbox recovery."""
+import json
 import os
 import shutil
 import tempfile
+from types import SimpleNamespace
 
+from attestation_verifier import verify_attestation
 from continuity import ContinuityError, MeshContinuity
 from export_script import ExportScript
 
+REPOSITORY = "doitupsolutions810-crow/control12-workspace"
+SOURCE_REF = "refs/heads/main"
+SIGNER_WORKFLOW = f"{REPOSITORY}/.github/workflows/evolution-mesh-release.yml"
+GOVERNANCE_KEY = "continuity-test-key"
 
-def make_export(files, commit, governance_key="continuity-test-key"):
+
+def fake_gh_runner(command, **kwargs):
+    assert command[:3] == ["gh", "attestation", "verify"]
+    assert "--repo" in command and command[command.index("--repo") + 1] == REPOSITORY
+    assert "--signer-workflow" in command
+    assert command[command.index("--signer-workflow") + 1] == SIGNER_WORKFLOW
+    assert command[command.index("--source-ref") + 1] == SOURCE_REF
+    assert "--format" in command and command[command.index("--format") + 1] == "json"
+    return SimpleNamespace(stdout='[{"verificationResult":"PASS"}]')
+
+
+def make_export(files, commit, governance_key=GOVERNANCE_KEY):
     root = tempfile.mkdtemp()
     try:
         for path, content in files.items():
@@ -20,32 +38,65 @@ def make_export(files, commit, governance_key="continuity-test-key"):
         shutil.rmtree(root)
 
 
-def test_provenance_is_required_for_trusted_registration():
-    engine = MeshContinuity("continuity-test-key")
-    files = {"config.py": b"mode = 'safe'\n"}
-    export = make_export(files, "a" * 40)
+def make_receipt(export_data, runner=fake_gh_runner):
+    artifact_bytes = (
+        json.dumps(export_data, indent=2, sort_keys=True) + "\\n"
+    ).encode("utf-8")
+    with tempfile.NamedTemporaryFile(suffix=".json") as artifact:
+        artifact.write(artifact_bytes)
+        artifact.flush()
+        return verify_attestation(
+            artifact.name,
+            repository=REPOSITORY,
+            source_commit=export_data["commit"],
+            source_ref=SOURCE_REF,
+            signer_workflow=SIGNER_WORKFLOW,
+            runner=runner,
+        )
+
+
+def register(engine, node_id, export_data, files, checkpoint_id=None, receipt=None):
+    return engine.register_checkpoint(
+        node_id,
+        export_data,
+        files,
+        attestation=receipt or make_receipt(export_data),
+        repository=REPOSITORY,
+        source_ref=SOURCE_REF,
+        signer_workflow=SIGNER_WORKFLOW,
+        checkpoint_id=checkpoint_id,
+    )
+
+
+def test_matching_verified_attestation_is_required():
+    engine = MeshContinuity(GOVERNANCE_KEY)
+    trusted_files = {"config.py": b"mode = 'safe'\\n"}
+    trusted_export = make_export(trusted_files, "a" * 40)
+    receipt = make_receipt(trusted_export)
+
+    forged_files = {"config.py": b"mode = 'forged'\\n"}
+    forged_export = make_export(forged_files, "b" * 40)
     try:
-        engine.register_checkpoint("node-a", export, files, provenance_verified=False)
-        raise AssertionError("unattested checkpoint must not become trusted")
+        register(engine, "node-a", forged_export, forged_files, receipt=receipt)
+        raise AssertionError("a receipt for different artifact bytes must not be accepted")
     except ContinuityError as exc:
-        assert "provenance" in str(exc)
+        assert "matching GitHub/Sigstore" in str(exc)
 
 
 def test_divergence_recovery_and_convergence():
-    engine = MeshContinuity("continuity-test-key")
+    engine = MeshContinuity(GOVERNANCE_KEY)
     trusted_files = {
-        "config.py": b"mode = 'safe'\n",
-        "routing.py": b"route = 'stable'\n",
+        "config.py": b"mode = 'safe'\\n",
+        "routing.py": b"route = 'stable'\\n",
     }
     divergent_files = {
-        "config.py": b"mode = 'unsafe'\n",
-        "routing.py": b"route = 'stable'\n",
+        "config.py": b"mode = 'unsafe'\\n",
+        "routing.py": b"route = 'stable'\\n",
     }
-    trusted_export = make_export(trusted_files, "b" * 40)
-    divergent_export = make_export(divergent_files, "c" * 40)
-    trusted = engine.register_checkpoint(
-        "anchor-node", trusted_export, trusted_files,
-        provenance_verified=True, checkpoint_id="trusted-release"
+    trusted_export = make_export(trusted_files, "c" * 40)
+    divergent_export = make_export(divergent_files, "d" * 40)
+    trusted = register(
+        engine, "anchor-node", trusted_export, trusted_files, "trusted-release"
     )
     state = {"files": divergent_files.copy(), "export_data": divergent_export}
 
@@ -56,7 +107,7 @@ def test_divergence_recovery_and_convergence():
     assert before["repair_allowed"] is True
 
     plan = engine.plan_recovery("test-node", "trusted-release", state["files"])
-    assert state["files"] == divergent_files  # planning must be side-effect free
+    assert state["files"] == divergent_files
     assert plan["mode"] == "sandbox-only"
 
     try:
@@ -85,15 +136,13 @@ def test_divergence_recovery_and_convergence():
 
 
 def test_stale_recovery_plan_is_rejected_without_mutation():
-    engine = MeshContinuity("continuity-test-key")
-    trusted_files = {"service.py": b"healthy = True\n"}
-    export = make_export(trusted_files, "d" * 40)
-    engine.register_checkpoint(
-        "anchor", export, trusted_files, provenance_verified=True, checkpoint_id="anchor"
-    )
-    node = {"files": {"service.py": b"healthy = False\n"}, "export_data": None}
+    engine = MeshContinuity(GOVERNANCE_KEY)
+    trusted_files = {"service.py": b"healthy = True\\n"}
+    export = make_export(trusted_files, "e" * 40)
+    register(engine, "anchor", export, trusted_files, "anchor")
+    node = {"files": {"service.py": b"healthy = False\\n"}, "export_data": None}
     plan = engine.plan_recovery("node-x", "anchor", node["files"])
-    node["files"]["service.py"] = b"changed-after-plan\n"
+    node["files"]["service.py"] = b"changed-after-plan\\n"
     before = node["files"].copy()
     try:
         engine.apply_sandbox_recovery(plan, {"node-x": node}, sandbox=True)
@@ -104,27 +153,21 @@ def test_stale_recovery_plan_is_rejected_without_mutation():
 
 
 def test_lineage_reports_added_removed_and_modified_paths():
-    engine = MeshContinuity("continuity-test-key")
+    engine = MeshContinuity(GOVERNANCE_KEY)
     earlier_files = {
-        "keep.py": b"value = 1\n",
-        "remove.py": b"obsolete = True\n",
-        "change.py": b"version = 1\n",
+        "keep.py": b"value = 1\\n",
+        "remove.py": b"obsolete = True\\n",
+        "change.py": b"version = 1\\n",
     }
     later_files = {
-        "keep.py": b"value = 1\n",
-        "add.py": b"new_component = True\n",
-        "change.py": b"version = 2\n",
+        "keep.py": b"value = 1\\n",
+        "add.py": b"new_component = True\\n",
+        "change.py": b"version = 2\\n",
     }
-    earlier = make_export(earlier_files, "e" * 40)
-    later = make_export(later_files, "f" * 40)
-    engine.register_checkpoint(
-        "release-1", earlier, earlier_files, provenance_verified=True,
-        checkpoint_id="release-1"
-    )
-    engine.register_checkpoint(
-        "release-2", later, later_files, provenance_verified=True,
-        checkpoint_id="release-2"
-    )
+    earlier = make_export(earlier_files, "1" * 40)
+    later = make_export(later_files, "2" * 40)
+    register(engine, "release-1", earlier, earlier_files, "release-1")
+    register(engine, "release-2", later, later_files, "release-2")
     delta = engine.compare_lineage("release-1", "release-2")
     assert delta["added"] == ["add.py"]
     assert delta["removed"] == ["remove.py"]
@@ -133,12 +176,10 @@ def test_lineage_reports_added_removed_and_modified_paths():
 
 
 def test_unsafe_paths_and_invalid_local_content_fail_closed():
-    engine = MeshContinuity("continuity-test-key")
-    files = {"safe.py": b"value = 1\n"}
-    export = make_export(files, "1" * 40)
-    engine.register_checkpoint(
-        "anchor", export, files, provenance_verified=True, checkpoint_id="anchor"
-    )
+    engine = MeshContinuity(GOVERNANCE_KEY)
+    files = {"safe.py": b"value = 1\\n"}
+    export = make_export(files, "3" * 40)
+    register(engine, "anchor", export, files, "anchor")
 
     bad_export = dict(export)
     bad_export["manifest"] = [dict(export["manifest"][0], path="../escape.py")]
@@ -153,7 +194,7 @@ def test_unsafe_paths_and_invalid_local_content_fail_closed():
 
 if __name__ == "__main__":
     tests = [
-        test_provenance_is_required_for_trusted_registration,
+        test_matching_verified_attestation_is_required,
         test_divergence_recovery_and_convergence,
         test_stale_recovery_plan_is_rejected_without_mutation,
         test_lineage_reports_added_removed_and_modified_paths,
