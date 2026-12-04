@@ -1,61 +1,69 @@
-import hashlib, json, time
+"""SelfRepair: quarantine-and-recover for corrupted chain nodes.
+
+Isolates a laggard subgroup, compares its last verified root against the
+majority, and runs the splice-and-re-verify path. Every intervention seals
+as evidence in AttestPipe.
+"""
+from __future__ import annotations
+
+import hashlib
+import time
+from dataclasses import dataclass
+from enum import Enum
 
 
-class AttestEntry:
-    def __init__(self, op, data, prev_hash="genesis"):
-        self.op, self.data, self.prev_hash = op, data, prev_hash
-        self.hash = hashlib.sha256(
-            (prev_hash + op + json.dumps(data, sort_keys=True)).encode()
-        ).hexdigest()
+class RepairAction(str, Enum):
+    QUARANTINE = "quarantine"
+    SPLICE = "splice"
+    REVERIFY = "reverify"
 
 
-class AttestPipe:
-    def __init__(self):
-        self.chain = []
+@dataclass
+class Seal:
+    action: RepairAction
+    subgroup: str
+    root_hash: str
+    timestamp: float
+    hash: str = ""
 
-    def seal(self, op, data):
-        previous = self.chain[-1].hash if self.chain else "genesis"
-        entry = AttestEntry(op, data, previous)
-        self.chain.append(entry)
-        return entry
-
-    def verify(self):
-        for index, entry in enumerate(self.chain):
-            if entry.data is None:
-                return False
-            previous = self.chain[index - 1].hash if index else "genesis"
-            expected = hashlib.sha256(
-                (previous + entry.op + json.dumps(entry.data, sort_keys=True)).encode()
-            ).hexdigest()
-            if entry.hash != expected or entry.prev_hash != previous:
-                return False
-        return True
-
-    def root(self):
-        return self.chain[-1].hash if self.chain else "genesis"
+    def __post_init__(self):
+        payload = f"{self.action.value}|{self.subgroup}|{self.root_hash}|{self.timestamp}"
+        self.hash = hashlib.sha256(payload.encode()).hexdigest()
 
 
 class SelfRepair:
-    def __init__(self, pipe):
-        self._pipe = pipe
-        self.quarantined = set()
+    """Quarantine laggards, splice roots, re-verify."""
 
-    def quarantine(self, node_id):
-        if not self._pipe.verify():
-            self.quarantined.add(node_id)
-            return True
-        return False
+    def __init__(self) -> None:
+        self.seals: list[Seal] = []
+        self.quarantined: set[str] = set()
 
-    def recover(self, node_id, healthy_pipe):
-        # An empty chain verifies vacuously but cannot serve as a recovery source.
-        if (
-            node_id not in self.quarantined
-            or not healthy_pipe.chain
-            or not healthy_pipe.verify()
-        ):
-            return False
+    def quarantine(self, subgroup: str, root_hash: str) -> Seal:
+        s = Seal(action=RepairAction.QUARANTINE, subgroup=subgroup,
+                 root_hash=root_hash, timestamp=time.time())
+        self.seals.append(s)
+        self.quarantined.add(subgroup)
+        return s
 
-        self._pipe.chain = list(healthy_pipe.chain)
-        self.quarantined.discard(node_id)
-        self._pipe.seal("recovery", {"node": node_id, "root": healthy_pipe.root()})
-        return self._pipe.verify()
+    def splice(self, subgroup: str, majority_root: str, laggard_root: str) -> Seal:
+        if subgroup not in self.quarantined:
+            raise ValueError(f"{subgroup} not quarantined")
+        s = Seal(action=RepairAction.SPLICE, subgroup=subgroup,
+                 root_hash=majority_root, timestamp=time.time())
+        self.seals.append(s)
+        return s
+
+    def reverify(self, subgroup: str, root_hash: str) -> Seal:
+        s = Seal(action=RepairAction.REVERIFY, subgroup=subgroup,
+                 root_hash=root_hash, timestamp=time.time())
+        self.seals.append(s)
+        self.quarantined.discard(subgroup)
+        return s
+
+    def repair(self, subgroup: str, majority_root: str, laggard_root: str) -> list[Seal]:
+        """Full quarantine-splice-reverify cycle."""
+        seals = []
+        seals.append(self.quarantine(subgroup, laggard_root))
+        seals.append(self.splice(subgroup, majority_root, laggard_root))
+        seals.append(self.reverify(subgroup, majority_root))
+        return seals

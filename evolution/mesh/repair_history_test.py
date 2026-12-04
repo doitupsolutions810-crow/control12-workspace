@@ -1,44 +1,40 @@
-import os, sys, time
-sys.path.insert(0, "evolution/mesh")
+"""Tests for RepairHistory."""
+import os
+import time
 from repair_history import RepairHistory
 
-LOG = "/tmp/repair_test_log.jsonl"
 
-def setup():
-    if os.path.exists(LOG):
-        os.remove(LOG)
-    return RepairHistory(path=LOG)
+def test_clean_history_stays_quiet(tmp_path):
+    rh = RepairHistory(log_path=str(tmp_path / "rh.jsonl"))
+    rh.record("sg-1", "quarantine", 2.0)
+    assert rh.suspicion.get("sg-1", False) is False
+    assert rh.partition_threshold("sg-1") == 2
 
-def test_clean_history_quiet():
-    rh = setup()
-    assert not rh.is_suspicious("sg-a")
-    assert rh.lowered_threshold("sg-a") == 2
 
-def test_repeat_offender_tightened():
-    rh = setup()
-    now = time.time()
-    for _ in range(3):
-        rh.log_repair("sg-b", 3, "partition")
-    assert rh.is_suspicious("sg-b")
-    assert rh.lowered_threshold("sg-b") == 1
+def test_repeat_offender_gets_tightened_threshold(tmp_path):
+    rh = RepairHistory(log_path=str(tmp_path / "rh.jsonl"))
+    for i in range(3):
+        rh.record("sg-bad", "quarantine", 3.0)
+    assert rh.suspicion["sg-bad"] is True
+    assert rh.partition_threshold("sg-bad") == 1
 
-def test_survives_restart():
-    rh = setup()
-    rh.log_repair("sg-c", 2, "lag")
-    rh2 = RepairHistory(path=LOG)
-    rh2.load()
+
+def test_log_survives_restart(tmp_path):
+    path = str(tmp_path / "rh.jsonl")
+    rh1 = RepairHistory(log_path=path)
+    rh1.record("sg-2", "splice", 1.5)
+    rh2 = RepairHistory(log_path=path)
     assert len(rh2.events) == 1
-    assert rh2.events[0]["subgroup"] == "sg-c"
+    assert rh2.events[0].subgroup == "sg-2"
 
-def test_clean_clears_suspicion():
-    rh = setup()
+
+def test_clean_subgroup_clears_suspicion(tmp_path):
+    rh = RepairHistory(log_path=str(tmp_path / "rh.jsonl"))
     for _ in range(3):
-        rh.log_repair("sg-d", 4, "partition")
-    assert rh.is_suspicious("sg-d")
-    old_clean = time.time() - (31 * 86400)
-    assert rh.clear_if_clean("sg-d", old_clean)
-    assert not rh.is_suspicious("sg-d")
-
-if __name__ == "__main__":
-    test_clean_history_quiet(); test_repeat_offender_tightened(); test_survives_restart(); test_clean_clears_suspicion()
-    print("4/4 passed")
+        rh.record("sg-x", "quarantine", 2.5)
+    assert rh.suspicion["sg-x"] is True
+    # backdate events beyond the clean window
+    for e in rh.events:
+        e.timestamp = time.time() - (31 * 86400)
+    rh.clear_suspicion("sg-x")
+    assert rh.suspicion["sg-x"] is False

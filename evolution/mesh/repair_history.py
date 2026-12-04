@@ -1,45 +1,78 @@
-import json, time
+"""RepairHistory: the mesh's memory of its own scars.
+
+Appends every quarantine, splice, and rejoin to a JSONL log keyed by peer
+subgroup. On boot, pre-loads suspicion flags that tighten partition
+thresholds for repeat offenders. Suspicion clears after 30 clean days.
+"""
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+
+
+@dataclass
+class RepairEvent:
+    subgroup: str
+    event_type: str  # quarantine, splice, rejoin
+    divergence: float
+    timestamp: float
+    sealed: bool = False
+
 
 class RepairHistory:
-    def __init__(self, path="repair_log.jsonl", suspicion_threshold=3, window_days=7, clean_days=30):
-        self.path = path
-        self.threshold = suspicion_threshold
-        self.window = window_days * 86400
-        self.clean_days = clean_days * 86400
-        self.events = []
-        self.suspicions = set()
+    """Persistent repair log with suspicion tracking."""
 
-    def log_repair(self, subgroup, divergence, trigger):
-        event = {"subgroup": subgroup, "divergence": divergence, "trigger": trigger, "ts": time.time()}
-        self.events.append(event)
-        with open(self.path, "a") as f:
-            f.write(json.dumps(event) + "\n")
-        self._recompute_suspicions()
+    SUSPICION_THRESHOLD = 3  # partitions in 7 days
+    CLEAN_WINDOW_DAYS = 30
+    TIGHTENED_THRESHOLD_BLOCKS = 1
+    NORMAL_THRESHOLD_BLOCKS = 2
 
-    def _recompute_suspicions(self):
+    def __init__(self, log_path: str = "repair_history.jsonl") -> None:
+        self.log_path = Path(log_path)
+        self.events: list[RepairEvent] = []
+        self.suspicion: dict[str, bool] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if self.log_path.exists():
+            for line in self.log_path.read_text().splitlines():
+                if line.strip():
+                    data = json.loads(line)
+                    self.events.append(RepairEvent(**data))
+            self._recompute_suspicion()
+
+    def record(self, subgroup: str, event_type: str, divergence: float) -> RepairEvent:
+        e = RepairEvent(subgroup=subgroup, event_type=event_type,
+                        divergence=divergence, timestamp=time.time())
+        self.events.append(e)
+        with self.log_path.open("a") as f:
+            f.write(json.dumps(e.__dict__) + "\n")
+        self._recompute_suspicion()
+        return e
+
+    def _recompute_suspicion(self) -> None:
         now = time.time()
-        counts = {}
-        for e in self.events:
-            if now - e["ts"] <= self.window:
-                counts[e["subgroup"]] = counts.get(e["subgroup"], 0) + 1
-        self.suspicions = {sg for sg, c in counts.items() if c >= self.threshold}
+        week_ago = now - 604800
+        for subgroup in {e.subgroup for e in self.events}:
+            recent_partitions = [e for e in self.events
+                                 if e.subgroup == subgroup
+                                 and e.event_type == "quarantine"
+                                 and e.timestamp >= week_ago]
+            self.suspicion[subgroup] = len(recent_partitions) >= self.SUSPICION_THRESHOLD
 
-    def is_suspicious(self, subgroup):
-        return subgroup in self.suspicions
+    def partition_threshold(self, subgroup: str) -> int:
+        if self.suspicion.get(subgroup, False):
+            return self.TIGHTENED_THRESHOLD_BLOCKS
+        return self.NORMAL_THRESHOLD_BLOCKS
 
-    def lowered_threshold(self, subgroup):
-        return 1 if self.is_suspicious(subgroup) else 2
-
-    def clear_if_clean(self, subgroup, last_clean_ts):
-        if time.time() - last_clean_ts >= self.clean_days:
-            self.suspicions.discard(subgroup)
-            return True
-        return False
-
-    def load(self):
-        try:
-            with open(self.path) as f:
-                self.events = [json.loads(l) for l in f if l.strip()]
-            self._recompute_suspicions()
-        except FileNotFoundError:
-            self.events = []
+    def clear_suspicion(self, subgroup: str) -> None:
+        """Clear suspicion after 30 clean days."""
+        now = time.time()
+        clean_since = now - (self.CLEAN_WINDOW_DAYS * 86400)
+        recent = [e for e in self.events
+                  if e.subgroup == subgroup and e.timestamp >= clean_since]
+        if not recent:
+            self.suspicion[subgroup] = False

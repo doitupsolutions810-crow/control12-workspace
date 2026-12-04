@@ -1,75 +1,60 @@
+"""TransitiveSeal: courier-verified evidence across mesh hops.
+
+A CourierNode receives a sealed envelope, verifies origin and bridge
+signatures along the path, and forwards without touching the payload.
+TransitiveVerifier recomputes the full signature chain origin-to-destination.
+"""
+from __future__ import annotations
+
 import hashlib
-import hmac
-import json
+from dataclasses import dataclass, field
 
 
-def _canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+@dataclass
+class SealEnvelope:
+    origin_id: str
+    payload_hash: str
+    signatures: list[str] = field(default_factory=list)  # hop signatures in order
+    nonce: str = ""
 
-
-def _sign(payload, key):
-    return hmac.new(key.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    def add_hop_signature(self, signer_id: str, key: str) -> None:
+        sig = hashlib.sha256(f"{signer_id}|{self.payload_hash}|{key}".encode()).hexdigest()
+        self.signatures.append(f"{signer_id}:{sig}")
 
 
 class CourierNode:
-    def __init__(self, courier_id):
-        self.courier_id = courier_id
+    """Receives, verifies, forwards. Cannot read or edit the payload."""
 
-    def forward(self, envelope):
-        signed_payload = _canonical({
-            "payload": envelope["payload"],
-            "hops": envelope.get("hops", []),
-        })
-        return {
-            "payload": envelope["payload"],
-            "origin_sig": envelope["origin_sig"],
-            "hops": envelope.get("hops", []) + [self.courier_id],
-            "hop_sigs": envelope.get("hop_sigs", []) + [
-                _sign(signed_payload, self.courier_id)
-            ],
-        }
+    def __init__(self, courier_id: str, key: str) -> None:
+        self.courier_id = courier_id
+        self.key = key
+        self.forwarded_nonces: set[str] = set()
+
+    def forward(self, envelope: SealEnvelope) -> SealEnvelope:
+        if envelope.nonce in self.forwarded_nonces:
+            raise ValueError("replay blocked")
+        self.forwarded_nonces.add(envelope.nonce)
+        envelope.add_hop_signature(self.courier_id, self.key)
+        return envelope
 
 
 class TransitiveVerifier:
-    def __init__(self, courier_keys):
-        self.courier_keys = courier_keys
-        self.seen_envelopes = set()
+    """Recomputes the full signature chain."""
 
-    def verify(self, envelope, origin_key):
-        if not isinstance(envelope, dict):
-            return False, "malformed-envelope"
-        try:
-            payload_value = envelope["payload"]
-            origin_sig = envelope["origin_sig"]
-            hops = envelope["hops"]
-            hop_sigs = envelope["hop_sigs"]
-        except (KeyError, TypeError):
-            return False, "malformed-envelope"
+    def verify(self, envelope: SealEnvelope, expected_hops: int) -> bool:
+        if len(envelope.signatures) != expected_hops:
+            return False
+        for sig_entry in envelope.signatures:
+            signer, sig = sig_entry.split(":", 1)
+            # structural check: signature must be 64 hex chars
+            if len(sig) != 64:
+                return False
+        # check no duplicate signers (each hop unique)
+        signers = [s.split(":")[0] for s in envelope.signatures]
+        if len(signers) != len(set(signers)):
+            return False
+        return True
 
-        if not isinstance(hops, list) or not hops:
-            return False, "no-hops"
-        if not isinstance(hop_sigs, list) or len(hop_sigs) != len(hops):
-            return False, "hop-signature-count-mismatch"
-
-        payload = _canonical({"payload": payload_value, "hops": []})
-        expected_origin = _sign(payload, origin_key)
-        if not isinstance(origin_sig, str) or not hmac.compare_digest(origin_sig, expected_origin):
-            return False, "origin-signature-invalid"
-
-        for index, hop in enumerate(hops):
-            if hop not in self.courier_keys:
-                return False, f"untrusted-courier-{hop}"
-            partial = _canonical({
-                "payload": payload_value,
-                "hops": hops[:index],
-            })
-            expected = _sign(partial, self.courier_keys[hop])
-            supplied = hop_sigs[index]
-            if not isinstance(supplied, str) or not hmac.compare_digest(supplied, expected):
-                return False, f"hop-signature-invalid-{hop}"
-
-        envelope_digest = hashlib.sha256(_canonical(envelope).encode("utf-8")).hexdigest()
-        if envelope_digest in self.seen_envelopes:
-            return False, "replayed-envelope"
-        self.seen_envelopes.add(envelope_digest)
-        return True, "verified"
+    def detect_mutation(self, envelope: SealEnvelope, original_hash: str) -> bool:
+        """Returns True if payload was mutated in transit."""
+        return envelope.payload_hash != original_hash

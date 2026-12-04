@@ -1,44 +1,71 @@
-import time
+"""StewardElection: succession when CONTROL12 goes dark.
 
+Ranks peers by composite trust score when heartbeats miss two consecutive
+windows. Steward inherits signing authority with a 24-hour mandate and a
+hard cap on amendment types. Auto-dissolves when CONTROL12 returns.
+Optionally weights candidates by chamber-alignment from the ratification corpus.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Candidate:
+    peer_id: str
+    trust_score: float
+    clean_streak_days: int = 0
+    chamber_alignment: float = 0.5  # 0-1, from ratification corpus
+
+
+@dataclass
 class Steward:
-    def __init__(self, peer_id, trust_score, mandate_hours=24):
-        self.peer_id = peer_id
-        self.trust_score = trust_score
-        self.mandate_expires = time.time() + mandate_hours * 3600
-        self.allowed_types = {"policy", "trust_floor"}
-        self.active = True
+    peer_id: str
+    mandate_hours: int = 24
+    allowed_types: list[str] = field(default_factory=lambda: ["policy", "trust_floor"])
+    active: bool = False
 
-    def can_ratify(self, amendment_type):
-        if not self.active:
-            return False, "steward inactive"
-        if time.time() > self.mandate_expires:
-            self.active = False
-            return False, "mandate expired"
-        if amendment_type not in self.allowed_types:
-            return False, "out of scope for steward"
-        return True, "authorized"
+    def can_ratify(self, directive_type: str) -> bool:
+        return self.active and directive_type in self.allowed_types
 
-class Election:
-    def __init__(self, peers, trust_scores, floor=0.40):
-        self.peers = peers
-        self.trust_scores = trust_scores
-        self.floor = floor
-        self.steward = None
 
-    def elect(self, missed_heartbeats):
-        if missed_heartbeats < 2:
+class StewardElection:
+    """Elect, constrain, and retire stewards."""
+
+    MISSED_HEARTBEATS = 2
+    CHAMBER_WEIGHT = 0.10  # 10-point trust bump for alignment
+
+    def __init__(self) -> None:
+        self.candidates: list[Candidate] = []
+        self.current_steward: Steward | None = None
+        self.missed_heartbeats = 0
+
+    def add_candidate(self, peer_id: str, trust_score: float,
+                      clean_streak: int = 0, alignment: float = 0.5) -> None:
+        self.candidates.append(Candidate(peer_id, trust_score, clean_streak, alignment))
+
+    def record_missed_heartbeat(self) -> None:
+        self.missed_heartbeats += 1
+
+    def elect(self) -> Steward | None:
+        if self.missed_heartbeats < self.MISSED_HEARTBEATS:
             return None
-        eligible = [(p, self.trust_scores.get(p, 0)) for p in self.peers if self.trust_scores.get(p, 0) >= self.floor]
-        if not eligible:
+        if not self.candidates:
             return None
-        eligible.sort(key=lambda x: (-x[1], x[0]))
-        winner = eligible[0][0]
-        self.steward = Steward(winner, eligible[0][1])
-        return self.steward
+        ranked = sorted(self.candidates,
+                        key=lambda c: c.trust_score + c.chamber_alignment * self.CHAMBER_WEIGHT * 100,
+                        reverse=True)
+        winner = ranked[0]
+        # trust floor check
+        if winner.trust_score < 0.3:
+            return None
+        self.current_steward = Steward(peer_id=winner.peer_id)
+        self.current_steward.active = True
+        self.missed_heartbeats = 0
+        return self.current_steward
 
-    def check_handback(self, heartbeat_returned):
-        if heartbeat_returned and self.steward:
-            self.steward.active = False
-            self.steward = None
-            return "handback complete"
-        return "steward remains"
+    def handback(self) -> None:
+        """CONTROL12 returned — dissolve the steward."""
+        if self.current_steward:
+            self.current_steward.active = False
+            self.current_steward = None
