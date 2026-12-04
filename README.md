@@ -43,6 +43,29 @@ Open http://localhost:8080
 | POST | `/api/agent` | Cycle / pipeline / status actions (gated) |
 | GET | `/api/receipts` | Recent attestation receipts |
 
+## Evolution Mesh checkpoint continuity
+
+Every main-branch mesh release exports a path-bound Merkle manifest and GitHub artifact attestation. The release workflow independently verifies that attestation against the repository, the `main` source ref, the source commit, and the designated mesh-release workflow before importing the checkpoint.
+
+The checkpoint importer requires:
+- GitHub CLI authentication through `GH_TOKEN`
+- A checkout whose `HEAD` exactly matches the manifest commit
+- A successful `gh attestation verify` result
+- Exact manifest-to-source-file hash and size agreement
+
+To import and rehearse a published checkpoint from a checkout at its exact commit:
+
+```bash
+gh auth status
+python -B evolution/mesh/checkpoint_import.py \
+  --export dist/mesh-export.json \
+  --repo doitupsolutions810-crow/control12-workspace \
+  --repo-root . \
+  --source-ref refs/heads/main
+```
+
+The importer runs a controlled staging drill entirely in memory: it creates divergence, detects it, applies a one-use recovery plan, and verifies convergence. It does not write to a live node or alter checkout files. For provenance verification, the importer uses the GitHub CLI's `gh attestation verify` command with repository, signer workflow, source ref, and source commit constraints.
+
 ## Control12 bounds
 
 - Production fabric apply remains disabled by default
