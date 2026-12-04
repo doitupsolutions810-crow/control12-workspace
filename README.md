@@ -112,3 +112,8 @@ Generation 16 adds a framework-neutral WSGI application factory for tenant-authe
 ## Generation 17: policy-gated isolated worker runtime
 
 Generation 17 adds a bounded in-memory reference executor with a strict built-in workload allowlist, tenant and artifact digest checks, resource ceilings, and Ed25519-signed execution receipts with replay verification. It does not run arbitrary code, shell commands, containers, network requests, or filesystem operations. The receipt replay cache is process-local; OS-level isolation and durable production controls remain deployment requirements. See [Generation 17](evolution/mesh/GENERATION-17.md), [runtime](evolution/mesh/isolated_runtime.py), and [tests](evolution/mesh/isolated_runtime_test.py).
+
+
+## Generation 18: durable execution receipts and sandbox boundary contract
+
+Generation 18 adds a SQLite append-only execution-receipt ledger with durable nonce uniqueness, a hash-chained event history, tenant-scoped reads, and restart-safe receipt verification. It also adds a fail-closed, preflight-only OS sandbox adapter contract with an immutable OCI-style profile. No container is launched and no artifact is executed; production still requires a separately reviewed runtime adapter and managed transactional storage. See [Generation 18](evolution/mesh/GENERATION-18.md), [receipt ledger](evolution/mesh/receipt_ledger.py), and [tests](evolution/mesh/receipt_ledger_test.py).
