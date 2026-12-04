@@ -68,6 +68,7 @@ def test_divergence_recovery_and_convergence():
     outcome = engine.apply_sandbox_recovery(plan, {"test-node": state}, sandbox=True)
     assert outcome["status"] == "recovered"
     assert outcome["sandbox_only"] is True
+    assert outcome["files_changed"] == ["config.py"]
     assert state["files"] == trusted_files
 
     after = engine.assess_node(
