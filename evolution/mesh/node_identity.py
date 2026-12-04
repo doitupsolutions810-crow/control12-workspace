@@ -103,7 +103,7 @@ class HeartbeatMonitor:
         self.max_age_seconds = max_age_seconds
         self.max_clock_skew_seconds = max_clock_skew_seconds
         self._last_sequence: dict[str, int] = {}
-        self._seen_nonces: set[tuple[str, str]] = {}
+        self._seen_nonces: set[tuple[str, str]] = set()
         self._last_seen: dict[str, int] = {}
         self._latest: dict[str, dict[str, Any]] = {}
 
