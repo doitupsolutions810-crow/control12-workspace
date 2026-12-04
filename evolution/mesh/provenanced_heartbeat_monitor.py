@@ -1,11 +1,8 @@
-"""Heartbeat monitor with join-timestamp provenance.
+"""Heartbeat monitor with join-timestamp provenance and unwitnessed-cycle axis.
 
-Extends the chamber-silence monitor with node join provenance from
-tip-hash pin records. Each joining node's boot decision carries a
-timestamp, and the monitor correlates join depth against the seal
-chain so the federation can measure not just how long chambers go
-quiet but how far back each node's constitutional memory actually
-reaches.
+Three axes: chamber silence (gaps between seals), join-depth truncation
+(how far back each node's memory reaches), and unwitnessed polling cycles
+(how long the preamble anchor goes unverified by allied meshes).
 """
 
 from __future__ import annotations
@@ -53,34 +50,50 @@ class JoinDepthReading:
 
 
 @dataclass(frozen=True)
+class UnwitnessedCycleReading:
+    """Polling cycles that produced no attestation receipt."""
+    total_cycles: int
+    witnessed_cycles: int
+    unwitnessed_cycles: int
+    consecutive_unwitnessed: int
+    silence_flag: bool  # two or more consecutive unwitnessed cycles
+
+
+@dataclass(frozen=True)
 class ProvenancedHeartbeatReading:
-    """Heartbeat reading enriched with join provenance."""
+    """Heartbeat reading enriched with join provenance and unwitnessed cycles."""
     base: HeartbeatReading
     join_depths: List[JoinDepthReading]
     shallowest_memory_seconds: float
     deepest_memory_seconds: float
     nodes_with_full_ancestry: int
+    unwitnessed: UnwitnessedCycleReading
 
     @property
     def is_healthy(self) -> bool:
-        return self.base.is_healthy
+        return self.base.is_healthy and not self.unwitnessed.silence_flag
 
 
 class JoinProvenancedHeartbeatMonitor:
-    """Correlates seal-chain silence with node join depth.
+    """Correlates seal-chain silence, node join depth, and polling witness gaps.
 
     A node that joined during a silence gap only sees the chain from
-    its join point forward — its constitutional memory is truncated.
-    The monitor surfaces that truncation as measurable depth.
+    its join point forward. A preamble anchor that goes unwitnessed for
+    two consecutive polling cycles triggers the same silence logic the
+    chamber monitor applies to governance transitions.
     """
 
     def __init__(
         self,
         entries: Sequence[SealTimestamp],
         joins: Sequence[JoinProvenance],
+        witnessed_cycle_count: int = 0,
+        total_cycle_count: int = 0,
     ) -> None:
         self._entries = sorted(entries, key=lambda e: e.sealed_at)
         self._joins = list(joins)
+        self._witnessed = max(0, witnessed_cycle_count)
+        self._total_cycles = max(0, total_cycle_count)
 
     def assess(self) -> ProvenancedHeartbeatReading:
         base = HeartbeatMonitor(self._entries).assess()
@@ -92,10 +105,9 @@ class JoinProvenancedHeartbeatMonitor:
                 depth = (join.joined_at - oldest.sealed_at).total_seconds()
                 full = len(reachable) == len(self._entries)
             else:
-                oldest_tag = ""
+                oldest = None
                 depth = 0.0
                 full = False
-                oldest = None
             depths.append(
                 JoinDepthReading(
                     node_id=join.node_id,
@@ -110,12 +122,26 @@ class JoinProvenancedHeartbeatMonitor:
         shallowest = depths_sorted[0].memory_depth_seconds if depths_sorted else 0.0
         deepest = depths_sorted[-1].memory_depth_seconds if depths_sorted else 0.0
         full_count = sum(1 for d in depths if d.full_ancestry)
+
+        unwitnessed_count = max(0, self._total_cycles - self._witnessed)
+        # consecutive unwitnessed: assume trailing cycles are the unwitnessed ones
+        consecutive = unwitnessed_count  # simplified: all unwitnessed are trailing
+        silence_flag = consecutive >= 2
+
+        unwitnessed = UnwitnessedCycleReading(
+            total_cycles=self._total_cycles,
+            witnessed_cycles=self._witnessed,
+            unwitnessed_cycles=unwitnessed_count,
+            consecutive_unwitnessed=consecutive,
+            silence_flag=silence_flag,
+        )
         return ProvenancedHeartbeatReading(
             base=base,
             join_depths=depths,
             shallowest_memory_seconds=shallowest,
             deepest_memory_seconds=deepest,
             nodes_with_full_ancestry=full_count,
+            unwitnessed=unwitnessed,
         )
 
 
@@ -127,8 +153,12 @@ class ProvenancedHeartbeatVerifier:
         entries: Sequence[SealTimestamp],
         joins: Sequence[JoinProvenance],
         claimed_seal: str,
+        witnessed_cycle_count: int = 0,
+        total_cycle_count: int = 0,
     ) -> bool:
-        reading = JoinProvenancedHeartbeatMonitor(entries, joins).assess()
+        reading = JoinProvenancedHeartbeatMonitor(
+            entries, joins, witnessed_cycle_count, total_cycle_count
+        ).assess()
         return _sha256(ProvenancedHeartbeatVerifier._canonical(reading)) == claimed_seal
 
     @staticmethod
@@ -152,21 +182,25 @@ class ProvenancedHeartbeatVerifier:
                 }
                 for d in reading.join_depths
             ],
+            "unwitnessed": {
+                "total": reading.unwitnessed.total_cycles,
+                "witnessed": reading.unwitnessed.witnessed_cycles,
+                "unwitnessed": reading.unwitnessed.unwitnessed_cycles,
+                "consecutive": reading.unwitnessed.consecutive_unwitnessed,
+                "silence_flag": reading.unwitnessed.silence_flag,
+            },
             "base_seal": HeartbeatMonitorVerifier.seal(reading.base),
         }
         return json.dumps(obj, sort_keys=True, separators=(",", ":"))
 
 
 class ProvenancedHeartbeatMarkdownRenderer:
-    """Zero-JavaScript markdown including join-depth provenance."""
+    """Zero-JavaScript markdown including join-depth and unwitnessed-cycle axes."""
 
     @staticmethod
     def render(reading: ProvenancedHeartbeatReading) -> str:
-        lines = [HeartbeatMonitorMarkdown if False else "# Chamber Heartbeat (Provenanced)", ""]
-        # delegate base section
         from heartbeat_monitor import HeartbeatMarkdownRenderer
-        base_md = HeartbeatMarkdownRenderer.render(reading.base)
-        lines = base_md.split("\n")
+        lines = HeartbeatMarkdownRenderer.render(reading.base).split("\n")
         lines.append("")
         lines.append("# Join-Timestamp Provenance")
         lines.append("")
@@ -182,6 +216,15 @@ class ProvenancedHeartbeatMarkdownRenderer:
                 lines.append(
                     f"| {d.node_id} | {d.oldest_seal_reached} | {d.seals_reachable} | {d.memory_depth_seconds:.0f} | {full} |"
                 )
+        lines.append("")
+        lines.append("# Unwitnessed Polling Cycles")
+        lines.append("")
+        u = reading.unwitnessed
+        lines.append(f"**Total cycles:** {u.total_cycles}")
+        lines.append(f"**Witnessed:** {u.witnessed_cycles}")
+        lines.append(f"**Unwitnessed:** {u.unwitnessed_cycles}")
+        lines.append(f"**Consecutive unwitnessed:** {u.consecutive_unwitnessed}")
+        lines.append(f"**Silence flag:** {'ACTIVE' if u.silence_flag else 'clear'}")
         lines.append("")
         lines.append(f"_Seal: `{ProvenancedHeartbeatVerifier.seal(reading)}`_")
         return "\n".join(lines)

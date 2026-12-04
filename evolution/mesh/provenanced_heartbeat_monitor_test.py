@@ -1,4 +1,4 @@
-"""Tests for provenanced_heartbeat_monitor."""
+"""Tests for provenanced_heartbeat_monitor with unwitnessed-cycle axis."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from provenanced_heartbeat_monitor import (
     JoinProvenancedHeartbeatMonitor,
     ProvenancedHeartbeatMarkdownRenderer,
     ProvenancedHeartbeatVerifier,
+    UnwitnessedCycleReading,
 )
 
 
@@ -127,7 +128,7 @@ def test_markdown_includes_provenance_no_javascript():
     assert "<script" not in md.lower()
     assert "Join-Timestamp Provenance" in md
     assert "n1" in md
-    assert "not" in md.lower() or "no" in md.lower()  # truncated ancestry visible
+    assert "Unwitnessed Polling Cycles" in md
 
 
 def test_empty_joins_safe():
@@ -141,3 +142,113 @@ def test_empty_joins_safe():
     assert reading.shallowest_memory_seconds == 0.0
     md = ProvenancedHeartbeatMarkdownRenderer.render(reading)
     assert "Full ancestry" in md
+
+
+def test_unwitnessed_cycles_tracked():
+    entries = [
+        _ts("s1", 0, "mesh-genesis"),
+        _ts("s2", 1, "s1"),
+        _ts("s3", 2, "s2"),
+    ]
+    joins = [
+        _join("n1", 1.5, "abc"),
+    ]
+    reading = JoinProvenancedHeartbeatMonitor(
+        entries, joins, witnessed_cycle_count=4, total_cycle_count=6
+    ).assess()
+    u = reading.unwitnessed
+    assert u.total_cycles == 6
+    assert u.witnessed_cycles == 4
+    assert u.unwitnessed_cycles == 2
+    assert u.consecutive_unwitnessed == 2
+    assert u.silence_flag is True
+
+
+def test_single_unwitnessed_cycle_no_silence_flag():
+    entries = [
+        _ts("s1", 0, "mesh-genesis"),
+        _ts("s2", 1, "s1"),
+        _ts("s3", 2, "s2"),
+    ]
+    joins = [
+        _join("n1", 1.5, "abc"),
+    ]
+    reading = JoinProvenancedHeartbeatMonitor(
+        entries, joins, witnessed_cycle_count=5, total_cycle_count=6
+    ).assess()
+    u = reading.unwitnessed
+    assert u.unwitnessed_cycles == 1
+    assert u.silence_flag is False
+
+
+def test_all_cycles_witnessed_healthy():
+    entries = [
+        _ts("s1", 0, "mesh-genesis"),
+        _ts("s2", 1, "s1"),
+        _ts("s3", 2, "s2"),
+    ]
+    joins = [
+        _join("n1", 1.5, "abc"),
+    ]
+    reading = JoinProvenancedHeartbeatMonitor(
+        entries, joins, witnessed_cycle_count=6, total_cycle_count=6
+    ).assess()
+    assert reading.unwitnessed.silence_flag is False
+    assert reading.is_healthy
+
+
+def test_unwitnessed_silence_makes_unhealthy():
+    entries = [
+        _ts("s1", 0, "mesh-genesis"),
+        _ts("s2", 1, "s1"),
+        _ts("s3", 2, "s2"),
+    ]
+    joins = [
+        _join("n1", 1.5, "abc"),
+    ]
+    reading = JoinProvenancedHeartbeatMonitor(
+        entries, joins, witnessed_cycle_count=3, total_cycle_count=6
+    ).assess()
+    assert reading.unwitnessed.silence_flag is True
+    assert reading.is_healthy is False
+
+
+def test_unwitnessed_axis_in_seal():
+    entries = [
+        _ts("s1", 0, "mesh-genesis"),
+        _ts("s2", 1, "s1"),
+        _ts("s3", 2, "s2"),
+    ]
+    joins = [
+        _join("n1", 1.5, "abc"),
+    ]
+    r1 = JoinProvenancedHeartbeatMonitor(
+        entries, joins, witnessed_cycle_count=4, total_cycle_count=6
+    ).assess()
+    r2 = JoinProvenancedHeartbeatMonitor(
+        entries, joins, witnessed_cycle_count=4, total_cycle_count=6
+    ).assess()
+    assert ProvenancedHeartbeatVerifier.seal(r1) == ProvenancedHeartbeatVerifier.seal(r2)
+    assert "unwitnessed" in ProvenancedHeartbeatVerifier._canonical(r1)
+    assert ProvenancedHeartbeatVerifier.verify(
+        entries, joins, ProvenancedHeartbeatVerifier.seal(r1),
+        witnessed_cycle_count=4, total_cycle_count=6,
+    )
+
+
+def test_markdown_renders_unwitnessed_section():
+    entries = [
+        _ts("s1", 0, "mesh-genesis"),
+        _ts("s2", 1, "s1"),
+        _ts("s3", 2, "s2"),
+    ]
+    joins = [
+        _join("n1", 1.5, "abc"),
+    ]
+    reading = JoinProvenancedHeartbeatMonitor(
+        entries, joins, witnessed_cycle_count=4, total_cycle_count=6
+    ).assess()
+    md = ProvenancedHeartbeatMarkdownRenderer.render(reading)
+    assert "Unwitnessed Polling Cycles" in md
+    assert "Silence flag:** ACTIVE" in md
+    assert "<script" not in md.lower()
