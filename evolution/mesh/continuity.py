@@ -150,7 +150,7 @@ class MeshContinuity:
         if not isinstance(export_data, Mapping):
             raise ContinuityError("export_data must be a mapping")
         artifact_bytes = (
-            json.dumps(dict(export_data), indent=2, sort_keys=True) + "\\n"
+            json.dumps(dict(export_data), indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")
         artifact_digest = hashlib.sha256(artifact_bytes).hexdigest()
         commit = export_data.get("commit")
