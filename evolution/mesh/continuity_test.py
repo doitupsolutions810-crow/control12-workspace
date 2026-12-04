@@ -40,7 +40,7 @@ def make_export(files, commit, governance_key=GOVERNANCE_KEY):
 
 def make_receipt(export_data, runner=fake_gh_runner):
     artifact_bytes = (
-        json.dumps(export_data, indent=2, sort_keys=True) + "\\n"
+        json.dumps(export_data, indent=2, sort_keys=True) + "\n"
     ).encode("utf-8")
     with tempfile.NamedTemporaryFile(suffix=".json") as artifact:
         artifact.write(artifact_bytes)
@@ -70,11 +70,11 @@ def register(engine, node_id, export_data, files, checkpoint_id=None, receipt=No
 
 def test_matching_verified_attestation_is_required():
     engine = MeshContinuity(GOVERNANCE_KEY)
-    trusted_files = {"config.py": b"mode = 'safe'\\n"}
+    trusted_files = {"config.py": b"mode = 'safe'\n"}
     trusted_export = make_export(trusted_files, "a" * 40)
     receipt = make_receipt(trusted_export)
 
-    forged_files = {"config.py": b"mode = 'forged'\\n"}
+    forged_files = {"config.py": b"mode = 'forged'\n"}
     forged_export = make_export(forged_files, "b" * 40)
     try:
         register(engine, "node-a", forged_export, forged_files, receipt=receipt)
@@ -86,12 +86,12 @@ def test_matching_verified_attestation_is_required():
 def test_divergence_recovery_and_convergence():
     engine = MeshContinuity(GOVERNANCE_KEY)
     trusted_files = {
-        "config.py": b"mode = 'safe'\\n",
-        "routing.py": b"route = 'stable'\\n",
+        "config.py": b"mode = 'safe'\n",
+        "routing.py": b"route = 'stable'\n",
     }
     divergent_files = {
-        "config.py": b"mode = 'unsafe'\\n",
-        "routing.py": b"route = 'stable'\\n",
+        "config.py": b"mode = 'unsafe'\n",
+        "routing.py": b"route = 'stable'\n",
     }
     trusted_export = make_export(trusted_files, "c" * 40)
     divergent_export = make_export(divergent_files, "d" * 40)
@@ -137,12 +137,12 @@ def test_divergence_recovery_and_convergence():
 
 def test_stale_recovery_plan_is_rejected_without_mutation():
     engine = MeshContinuity(GOVERNANCE_KEY)
-    trusted_files = {"service.py": b"healthy = True\\n"}
+    trusted_files = {"service.py": b"healthy = True\n"}
     export = make_export(trusted_files, "e" * 40)
     register(engine, "anchor", export, trusted_files, "anchor")
-    node = {"files": {"service.py": b"healthy = False\\n"}, "export_data": None}
+    node = {"files": {"service.py": b"healthy = False\n"}, "export_data": None}
     plan = engine.plan_recovery("node-x", "anchor", node["files"])
-    node["files"]["service.py"] = b"changed-after-plan\\n"
+    node["files"]["service.py"] = b"changed-after-plan\n"
     before = node["files"].copy()
     try:
         engine.apply_sandbox_recovery(plan, {"node-x": node}, sandbox=True)
@@ -155,14 +155,14 @@ def test_stale_recovery_plan_is_rejected_without_mutation():
 def test_lineage_reports_added_removed_and_modified_paths():
     engine = MeshContinuity(GOVERNANCE_KEY)
     earlier_files = {
-        "keep.py": b"value = 1\\n",
-        "remove.py": b"obsolete = True\\n",
-        "change.py": b"version = 1\\n",
+        "keep.py": b"value = 1\n",
+        "remove.py": b"obsolete = True\n",
+        "change.py": b"version = 1\n",
     }
     later_files = {
-        "keep.py": b"value = 1\\n",
-        "add.py": b"new_component = True\\n",
-        "change.py": b"version = 2\\n",
+        "keep.py": b"value = 1\n",
+        "add.py": b"new_component = True\n",
+        "change.py": b"version = 2\n",
     }
     earlier = make_export(earlier_files, "1" * 40)
     later = make_export(later_files, "2" * 40)
@@ -177,7 +177,7 @@ def test_lineage_reports_added_removed_and_modified_paths():
 
 def test_unsafe_paths_and_invalid_local_content_fail_closed():
     engine = MeshContinuity(GOVERNANCE_KEY)
-    files = {"safe.py": b"value = 1\\n"}
+    files = {"safe.py": b"value = 1\n"}
     export = make_export(files, "3" * 40)
     register(engine, "anchor", export, files, "anchor")
 
