@@ -127,3 +127,8 @@ Generation 19 adds an opt-in rootless Podman adapter for the fixed Generation 17
 ## Genome Snapshot archive
 
 The Genome Snapshot workflow publishes a commit-bound full-tree archive, its deterministic mesh-export manifest, and a GitHub artifact-attestation bundle. See docs/GENOME-SNAPSHOT.md for release contents and verification.
+
+
+## Generation 20: live rootless OCI host rehearsal
+
+Generation 20 adds a manually dispatched, self-hosted rehearsal that checks a provisioned rootless Podman host and runs one fixed SHA-256 smoke workload against a digest-pinned local worker image. It verifies a temporary signed receipt and ledger chain. It does not provision a runner or host; see [Generation 20](evolution/mesh/GENERATION-20.md) for the required runner labels, Actions variables, and operational boundaries.
