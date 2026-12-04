@@ -1,7 +1,8 @@
 """Generation 16 WSGI gateway tests; no socket or server is started."""
 import hashlib, io, json, tempfile
 from pathlib import Path
-from worker_service import DurableWorkerService, public_key_pem, signed_request\nfrom cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from worker_service import DurableWorkerService, public_key_pem, signed_request
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from gateway import create_gateway
 
 def request(app, method, path, payload=None, tenant="tenant-x", content_type="application/json"):
