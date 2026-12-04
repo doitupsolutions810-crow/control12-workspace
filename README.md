@@ -117,3 +117,8 @@ Generation 17 adds a bounded in-memory reference executor with a strict built-in
 ## Generation 18: durable execution receipts and sandbox boundary contract
 
 Generation 18 adds a SQLite append-only execution-receipt ledger with durable nonce uniqueness, a hash-chained event history, tenant-scoped reads, and restart-safe receipt verification. It also adds a fail-closed, preflight-only OS sandbox adapter contract with an immutable OCI-style profile. No container is launched and no artifact is executed; production still requires a separately reviewed runtime adapter and managed transactional storage. See [Generation 18](evolution/mesh/GENERATION-18.md), [receipt ledger](evolution/mesh/receipt_ledger.py), and [tests](evolution/mesh/receipt_ledger_test.py).
+
+
+## Generation 19: rootless OCI worker adapter
+
+Generation 19 adds an opt-in rootless Podman adapter for the fixed Generation 17 workload allowlist, with digest-pinned local images, seccomp digest verification, cgroup-v2 resource constraints, no-network/read-only/non-root execution flags, bounded host output, and wall-time cleanup. Successful executions are signed into the Generation 18 durable receipt ledger and can complete Generation 15 worker claims through the signed worker bridge. CI tests the adapter contract with a fake Podman executable; no live container host or production worker is provisioned. See [Generation 19](evolution/mesh/GENERATION-19.md), [OCI adapter](evolution/mesh/oci_worker_adapter.py), and [tests](evolution/mesh/oci_worker_adapter_test.py).
