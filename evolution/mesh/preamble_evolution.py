@@ -42,8 +42,9 @@ class PreambleEvolution:
         return results
 
     def evaluate_graduation(self, principle_id, synthetic_suite, alignment_checker,
-                            drift_projection, ratification_corpus=None, climate_index=None):
-        """Full graduation: renewals, stress test, drift projection, and climate gate."""
+                            drift_projection, ratification_corpus=None, climate_index=None,
+                            witness_record=None, module_last_commit=None):
+        """Full graduation: renewals, stress test, drift projection, climate gate, witness gate."""
         principle = self._find_clause(principle_id)
         if principle["renewals"] < 3:
             return False, "insufficient renewals"
@@ -58,6 +59,11 @@ class PreambleEvolution:
             climate_ok, climate_reason = gate.check()
             if not climate_ok:
                 return False, f"climate gate failed: {climate_reason}"
+        if witness_record is not None or module_last_commit is not None:
+            wg = WitnessGate(witness_record, module_last_commit)
+            witness_ok, witness_reason = wg.check()
+            if not witness_ok:
+                return False, f"witness gate failed: {witness_reason}"
         principle["status"] = "graduated"
         return True, "graduated"
 
@@ -128,3 +134,28 @@ class ClimateGate:
         if gradient < self.gradient_floor:
             return False, f"preamble gradient {gradient:.2f} below floor {self.gradient_floor}"
         return True, "climate within safe bounds"
+
+
+class WitnessGate:
+    """Blocks graduation unless the module under review carries a fresh, compliant,
+    unrevoked test-as-witness record. A stale witness (older than the module's
+    last commit) or a missing one blocks absorption entirely.
+    """
+    def __init__(self, witness_record, module_last_commit, max_witness_age=86400):
+        self.witness_record = witness_record
+        self.module_last_commit = module_last_commit
+        self.max_witness_age = max_witness_age
+
+    def check(self):
+        if self.witness_record is None:
+            return False, "no witness record on file"
+        if self.witness_record.get("compliant") is not True:
+            return False, "witness record non-compliant"
+        if self.witness_record.get("revoked"):
+            return False, "witness record revoked"
+        witness_ts = self.witness_record.get("ts", 0)
+        if self.module_last_commit is not None and witness_ts < self.module_last_commit:
+            return False, "witness predates module last commit"
+        if self.module_last_commit is not None and (self.module_last_commit - witness_ts) > self.max_witness_age:
+            return False, f"witness stale beyond {self.max_witness_age}s"
+        return True, "witness fresh and compliant"
