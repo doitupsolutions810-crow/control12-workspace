@@ -1,8 +1,10 @@
 """Tests for attested-checkpoint staging recovery rehearsal."""
+import hashlib
 import json
 import os
 import shutil
 import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 from attestation_verifier import verify_attestation
@@ -43,7 +45,18 @@ def make_checkpoint():
             source_commit=export_data["commit"],
             source_ref=SOURCE_REF,
             signer_workflow=SIGNER_WORKFLOW,
-            runner=lambda *args, **kwargs: SimpleNamespace(stdout='[{"verified":true}]'),
+            runner=lambda command, **kwargs: SimpleNamespace(stdout=json.dumps([{
+                "verificationResult": {
+                    "signature": {"certificate": {"subject": "github-actions"}},
+                    "statement": {
+                        "predicateType": "https://slsa.dev/provenance/v1",
+                        "subject": [{
+                            "name": "mesh-export.json",
+                            "digest": {"sha256": hashlib.sha256(Path(command[3]).read_bytes()).hexdigest()},
+                        }],
+                    },
+                }
+            }])),
         )
     engine = MeshContinuity(GOVERNANCE_KEY)
     checkpoint = engine.register_checkpoint(
