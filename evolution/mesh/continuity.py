@@ -312,6 +312,13 @@ class MeshContinuity:
         if not hmac.compare_digest(verified_root, stored["source_root"]):
             raise ContinuityError("trusted recovery source no longer matches its root")
 
+        previous_files = state["files"]
+        changed_paths = sorted(
+            path for path in set(previous_files) | set(restored_files)
+            if path not in previous_files
+            or path not in restored_files
+            or self._as_bytes(previous_files[path]) != restored_files[path]
+        )
         state["files"] = restored_files
         state["export_data"] = copy.deepcopy(source.export_data)
         self._consumed_plans.add(plan_id)
@@ -322,9 +329,7 @@ class MeshContinuity:
             "status": "recovered",
             "checkpoint_id": source.checkpoint_id,
             "merkle_root": verified_root,
-            "files_changed": sorted(
-                path for path in set(restored_files) | set(state.get("files", {}))
-            ),
+            "files_changed": changed_paths,
             "sandbox_only": True,
             "plan_consumed": True,
         }
