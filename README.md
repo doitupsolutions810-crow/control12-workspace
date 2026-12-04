@@ -50,3 +50,7 @@ See [Evolution Mesh autonomy controls](evolution/mesh/AUTONOMY.md).
 - Host-ONLY execution has no implicit network access.
 - Training and model promotion remain behind human confirmation.
 - The SQLite reference registry is single-writer and local; production needs a reviewed HA database, independently managed signing keys, externally anchored audit checkpoints, and security review.
+
+## Generation 8: durable governance and audit
+
+Generation 8 adds an opt-in SQLite-backed public-key registry, explicit operator-attributed enrollment and rotation, key revocation and disablement, a hash-chained audit trail with optional Ed25519 signatures, and a deterministic three-node staging rehearsal. The registry is a local single-writer reference adapter, not a distributed production database. See [Generation 8 documentation](evolution/mesh/GENERATION-8.md).
