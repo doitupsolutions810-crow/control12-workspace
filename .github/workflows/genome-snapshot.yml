@@ -45,7 +45,7 @@ jobs:
           test -s "$RUNNER_TEMP/mesh-export.json"
           ROOT_HASH="$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["merkle_root"])' "$RUNNER_TEMP/mesh-export.json")"
           echo "root_hash=${ROOT_HASH}" >> "$GITHUB_OUTPUT"
-          echo "GENOME_ROOT_HASH=${ROOT_HASH}" >> "$GH_ENV"
+          echo "GENOME_ROOT_HASH=${ROOT_HASH}" >> "$GITHUB_ENV"
 
       - name: Package full mesh source tree
         shell: bash
@@ -84,39 +84,39 @@ jobs:
           set -euo pipefail
           tag="genome-${GIT_SHA}"
           notes="$(printf 'Genome Snapshot\n\n- Source commit: %s\n- Mesh Merkle root: %s\n- Archive: full evolution/mesh source tree\n- Archive provenance: GitHub artifact attestation\n\nVerify the archive with: gh attestation verify genome.zip --repo %s' \
-            "$GIT_SHA" "$GENOME_ROOT_HASH" "$GIT_REPOSITORY")"
+            "$GITHUB_SHA" "$GENOME_ROOT_HASH" "$GITHUB_REPOSITORY")"
           assets=(
             "$RUNNER_TEMP/genome.zip"
             "$RUNNER_TEMP/mesh-export.json"
             "$RUNNER_TEMP/genome.zip.attestation.json"
           )
-          if gh release view "$tag" --repo "$GIT_REPOSITORY" > /dev/null 2>&1; then
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$tag" "${assets[@]}" \
-              --clobber --repo "$GIT_REPOSITORY"
+              --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$tag" "${assets[@]}" \
-              --target "$GIT_SHA" \
+              --target "$GITHUB_SHA" \
               --title "Genome Snapshot ${GIT_SHA:0:12}" \
               --notes "$notes" \
-              --repo "$GIT_REPOSITORY"
+              --repo "$GITHUB_REPOSITORY"
           fi
 
       - name: Open ratification issue for new genome tag
         env:
           GH_TOKEN: ${{ github.token}}
-          GITH_REPOSITORY: ${{ github.repository}}
-          GITH_SHA: ${{ github.sha}}
+          GITHUB_REPOSITORY: ${{ github.repository}}
+          GITHUB_SHA: ${{ github.sha}}
           GENOME_ROOT_HASH: ${{ steps.export.outputs.root_hash}}
         shell: bash
         run: |
           set -euo pipefail
           tag="genome-${GIT_SHA}"
-          prior="$(gh release list --repo "$GIT_REPOSITORY" --limit 2 --json tagName -q '.[1].tagName // empty')"
+          prior="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 2 --json tagName -q '.[1].tagName // empty')"
           diff_body=""
           if [ -n "$prior" ]; then
             diff_body="$(printf '\n\nPrior generation: %s\nProposed transition: %s -> %s' "$prior" "$prior" "$tag")"
           fi
-          gh issue create --repo "$GIT_REPOSITORY" \
+          gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Ratify genome ${GIT_SHA:0:12}" \
             --label "genome-ratification" \
-            --body "$(printf '## Genome Ratification Ballot\n\n- Proposed tag: %s\n- Source commit: %s\n- Mesh Merkle root: %s%s\n\nChamber: review the diff between the prior generation and this tag, then seal ratification via the directive envelope with genome_tag=%s.' "$tag" "$GIT_SHA" "$GENOME_ROOT_HASH" "$diff_body" "$tag")"
+            --body "$(printf '## Genome Ratification Ballot\n\n- Proposed tag: %s\n- Source commit: %s\n- Mesh Merkle root: %s%s\n\nChamber: review the diff between the prior generation and this tag, then seal ratification via the directive envelope with genome_tag=%s.' "$tag" "$GITHUB_SHA" "$GENOME_ROOT_HASH" "$diff_body" "$tag")"
