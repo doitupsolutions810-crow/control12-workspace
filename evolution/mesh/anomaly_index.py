@@ -7,8 +7,9 @@ class AnomalyIndex:
         self.threshold = threshold
         self.events = defaultdict(list)  # fingerprint -> [timestamps]
 
-    def _fingerprint(self, op_type, reason, peer_prefix):
-        raw = f"{op_type}|{reason}|{peer_prefix[:4]}"
+    def _fingerprint(self, op_type, reason, peer_id):
+        # Use the complete peer identity; shared short prefixes must not merge peers.
+        raw = f"{op_type}|{reason}|{peer_id}"
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
     def record(self, op_type, reason, peer_id):
@@ -36,7 +37,7 @@ class AnomalyGatedReceiver:
         self.audit = []
 
     def receive(self, op_type, reason, peer_id, payload):
-        anomalous, fp, count = self.is_anomalous(op_type, reason, peer_id)
+        anomalous, fp, count = self.index.is_anomalous(op_type, reason, peer_id)
         if anomalous:
             self.audit.append({'seal': 'instant-deny', 'fp': fp, 'count': count, 'peer': peer_id})
             return False, 'anomaly-instant-deny'
