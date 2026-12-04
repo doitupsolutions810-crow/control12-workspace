@@ -103,3 +103,7 @@ The integrated reference control plane adds capability-aware scheduling (Gen9), 
 ## Generation 15: durable authenticated worker service
 
 Generation 15 adds a SQLite-backed tenant-scoped task queue, operator-approved Ed25519 worker enrollment, signed claim/heartbeat/completion requests, timestamp and nonce replay protection, atomic leases, expiry/requeue, idempotent submission, and signed result-digest receipts. The service transports task metadata and content digests only; it does not fetch payloads, execute commands, or start a network listener. See [Generation 15](evolution/mesh/GENERATION-15.md), [worker service](evolution/mesh/worker_service.py), and [tests](evolution/mesh/durable_worker_service_test.py).
+
+## Generation 16: authenticated API boundary
+
+Generation 16 adds a framework-neutral WSGI application factory for tenant-authenticated task submission/status and signed worker claim/heartbeat/completion routes. It applies strict JSON limits and response headers, and does not start a listener or execute task payloads. Production identity verification, TLS, rate limiting and managed storage remain deployment requirements. See [Generation 16](evolution/mesh/GENERATION-16.md), [gateway](evolution/mesh/gateway.py), and [tests](evolution/mesh/gateway_test.py).
