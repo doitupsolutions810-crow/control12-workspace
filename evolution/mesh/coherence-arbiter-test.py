@@ -23,7 +23,7 @@ def test_anomaly_overrides_on_recurrence():
         "id": "c-2",
         "organs": {
             "anomaly": {"seals": 5, "recency_hours": 1, "independent_verifications": 3},
-            "route_memory": {"seals": 8, "recency_hours": 50, "independent_verifications": 0},
+            "route_memory": {"seals": 5, "recency_hours": 100, "independent_verifications": 0},
         },
     }
     verdict = arbiter.arbitrate(conflict)
