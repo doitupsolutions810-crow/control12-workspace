@@ -21,9 +21,15 @@ jobs:
   checkpoint:
     name: Verify and publish mesh checkpoint
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.release.outputs.tag }
+      merkle_root: ${{ steps.release.outputs.merkle_root }
+      prior_tag: ${{ steps.resolve-prior-tag.outputs.prior_tag }
     steps:
       - name: Check out the exact source commit
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -52,6 +58,29 @@ jobs:
             exit 1
           fi
           echo "Executed ${count} mesh test scripts."
+
+      - name: Resolve prior tag from the newest ratification seal
+        id: resolve-prior-tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          prior="mesh-genesis"
+          if compgen -G "evolution/mesh/ratification_seal.json" > /dev/null; then
+            candidate="$(python -c 'import json; d=json.load(open("evolution/mesh/ratification_seal.json", encoding="utf-8")); print(d.get("proposed_tag", ""))' 2>/dev/null || true)"
+            if [ -n "${candidate}" ]; then
+              prior="${candidate}"
+            fi
+          fi
+          # Also check git history for any committed ratification seal artifacts
+          sealed="$(git log --diff-filter=A --name-only --pretty=format: -- '**/ratification_seal.json' | grep -v '^$' | tail -n 1 || true)"
+          if [ -n "${sealed}" ] && [ -f "${sealed}" ]; then
+            candidate="$(python -c 'import json; d=json.load(open("'"${sealed}"'"", encoding="utf-8")); print(d.get("proposed_tag", ""))' 2>/dev/null || true)"
+            if [ -n "${candidate}" ]; then
+              prior="${candidate}"
+            fi
+          fi
+          echo "prior_tag=${prior}" >> "${{ github.output }"
+          echo "Resolved prior tag: ${prior}"
 
       - name: Export deterministic Merkle manifest and bootstrap token
         env:
@@ -89,45 +118,45 @@ jobs:
           set -euo pipefail
           python -B evolution/mesh/checkpoint_import.py \
             --export dist/mesh-export.json \
-            --repo "${{ github.repository }}" \
+            --repo "${{ github.repository }" \
             --repo-root . \
             --source-ref refs/heads/main \
-            --checkpoint-id "mesh-${{ github.sha }}\ " \
+            --checkpoint-id "mesh-${{ github.sha }" \
             --node-id staging-node
 
       - name: Publish commit-tagged GitHub Release
         id: release
         env:
           GH_TOKEN: ${{ github.token }
-          GITHUB_SHA: ${{ github.sha }
-          GITHUB_REPOSITORY: ${{ github.repository }
+          GIVEN_SHA: ${{ github.sha }
+          GIVEN_REPOSITORY: ${{ github.repository }
         shell: bash
         run: |
           set -euo pipefail
-          tag="mesh-${{ github.sha }}\ "
-          short_sha="${{ github.sha:0:12 }}\ "
+          tag="mesh-${{ github.sha }"
+          short_sha="${{ github.sha:0:12 }"
           merkle_root="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["merkle_root"])')"
           token_id="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["bootstrap_token"]["token_id"])')"
           verification="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["bootstrap_token"]["verification"])')"
-          notes="$(printf 'Evolution Mesh generational checkpoint\n\n- Commit: %s\n- Merkle root: %s\n- Bootstrap token ID: %s\n- Token mode: %s\n\nAssets include the deterministic source manifest and Sigstore provenance bundle. Verify provenance with gh attestation verify mesh-export.json -R %s after downloading the manifest asset.' "${{ github.sha }}\ " "${merkle_root}" "${token_id}" "${verification}" "${{ github.repository }")"
+          notes="$(printf 'Evolution Mesh generational checkpoint\n\n- Commit: %s\n- Merkle root: %s\n- Bootstrap token ID: %s\n- Token mode: %s\n\nAssets include the deterministic source manifest and Sigstore provenance bundle. Verify provenance with gh attestation verify mesh-export.json -R %s after downloading the manifest asset.' "${{ github.sha }" "${merkle_root}" "${token_id}" "${verification}" "${{ github.repository }")"
 
-          if gh release view "${tag}" --repo "${{ github.repository }}\ " >/dev/null 2>&1; then
+          if gh release view "${tag}" --repo "${{ github.repository }" >/dev/null 2>&1; then
             gh release upload "${tag}" \
               dist/mesh-export.json \
               dist/mesh-export.attestation.json \
               --clobber \
-              --repo "${{ github.repository }}\ "
+              --repo "${{ github.repository }"
           else
             gh release create "${tag}" \
               dist/mesh-export.json \
               dist/mesh-export.attestation.json \
-              --target "${{ github.sha }}\ " \
+              --target "${{ github.sha }" \
               --title "Evolution Mesh checkpoint ${short_sha}" \
               --notes "${notes}" \
-              --repo "${{ github.repository }}\ "
+              --repo "${{ github.repository }"
           fi
-          echo "tag=${tag}" >> "${{ github.output }}\ "
-          echo "merkle_root=${merkle_root}" >> "${{ github.output }}\ "
+          echo "tag=${tag}" >> "${{ github.output }"
+          echo "merkle_root=${merkle_root}" >> "${{ github.output }"
 
   staging-worker:
     name: Independent autonomous staging worker
@@ -150,13 +179,13 @@ jobs:
       - name: Download the published checkpoint from the release
         env:
           GH_TOKEN: ${{ github.token }
-          GITHUB_REPOSITORY: ${{ github.repository }
-          GITHUB_SHA: ${{ github.sha }
+          GIVEN_REPOSITORY: ${{ github.repository }
+          GIVEN_SHA: ${{ github.sha }
         run: |
           set -euo pipefail
           mkdir -p dist
-          gh release download "mesh-${{ github.sha }}\ " \
-            --repo "${{ github.repository }}\ " \
+          gh release download "mesh-${{ github.sha }" \
+            --repo "${{ github.repository }" \
             --pattern mesh-export.json \
             --dir dist
           test -s dist/mesh-export.json
@@ -170,11 +199,11 @@ jobs:
           set -euo pipefail
           python -B evolution/mesh/checkpoint_import.py \
             --export dist/mesh-export.json \
-            --repo "${{ github.repository }}\ " \
+            --repo "${{ github.repository }" \
             --repo-root . \
             --source-ref refs/heads/main \
-            --checkpoint-id "worker-${{ github.sha }}\ " \
-            --node-id "ephemeral-runner-${{ github.run_id }}\ "
+            --checkpoint-id "worker-${{ github.sha }" \
+            --node-id "ephemeral-runner-${{ github.run_id }"
 
       - name: Record autonomous staging result
         if: always()
@@ -182,10 +211,10 @@ jobs:
           {
             echo "## Autonomous staging worker"
             echo "- Runner: separate GitHub-hosted job"
-            echo "- Source commit: ${{ github.sha }}\ "
+            echo "- Source commit: ${{ github.sha }"
             echo "- Scope: disposable staging only"
             echo "- Production writes: disabled"
-          } >> "${{ github.step_summary }}\ "
+          } >> "${{ github.step_summary }"
 
   ratification-seal:
     name: Auto-seal chamber ratification
@@ -196,6 +225,6 @@ jobs:
       proposed_tag: ${{ needs.checkpoint.outputs.tag || format('mesh-{0}', github.sha) }
       source_commit: ${{ github.sha }
       merkle_root: ${{ needs.checkpoint.outputs.merkle_root }
-      prior_tag: ${{ vars.PRIOR_MESH_TAG || 'mesh-genesis' }
+      prior_tag: ${{ needs.checkpoint.outputs.prior_tag }
       issue_number: '0'
     secrets: inherit
