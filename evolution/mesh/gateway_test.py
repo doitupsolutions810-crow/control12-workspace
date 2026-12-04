@@ -1,7 +1,7 @@
 """Generation 16 WSGI gateway tests; no socket or server is started."""
 import hashlib, io, json, tempfile
 from pathlib import Path
-from worker_service import DurableWorkerService, public_key_pem
+from worker_service import DurableWorkerService, public_key_pem, signed_request\nfrom cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from gateway import create_gateway
 
 def request(app, method, path, payload=None, tenant="tenant-x", content_type="application/json"):
@@ -30,7 +30,7 @@ def main():
         assert request(app,"GET","/not-v1")["status"].startswith("404")
         assert r["headers"]["Cache-Control"]=="no-store"
         # Worker API cannot claim without an enrolled, signed worker identity.
-        assert request(app,"POST","/v1/workers/claim",{"payload":{},"signature":"00"})["status"].startswith("401")
+        key=Ed25519PrivateKey.generate()\n        envelope=signed_request("not-enrolled","claim",key)\n        assert request(app,"POST","/v1/workers/claim",envelope)["status"].startswith("401")
         # The gateway factory itself is inert and does not create a listener.
     print("Generation 16 authenticated API boundary tests passed.")
 
