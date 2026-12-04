@@ -78,8 +78,8 @@ def verify_attestation(
         raise AttestationVerificationError("repository must be owner/name")
     if not COMMIT_RE.fullmatch(source_commit):
         raise AttestationVerificationError("source_commit must be a full 40-character SHA")
-    if not source_ref.startswith("refs/heads/") or source_ref.endswith("/"):
-        raise AttestationVerificationError("source_ref must be a branch ref")
+    if source_ref != "refs/heads/main":
+        raise AttestationVerificationError("trusted mesh checkpoints must originate from refs/heads/main")
     expected_workflow = f"{repository}/.github/workflows/evolution-mesh-release.yml"
     if signer_workflow != expected_workflow:
         raise AttestationVerificationError("signer workflow does not match the mesh release workflow")
@@ -90,6 +90,7 @@ def verify_attestation(
         "--signer-workflow", signer_workflow,
         "--source-ref", source_ref,
         "--source-digest", source_commit,
+        "--predicate-type", "https://slsa.dev/provenance/v1",
         "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
         "--format", "json",
     )
