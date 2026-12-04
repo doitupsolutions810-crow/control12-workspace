@@ -1,0 +1,82 @@
+name: Ratification Seal
+
+on:
+  issues:
+    types: [closed]
+    labels:
+      - genome-ratification
+
+permissions:
+  contents: write
+  issues: read
+
+jobs:
+  seal-ratification:
+    runs-on: ubuntu-latest
+    if: >
+      github.event.issue.state == 'closed' &&
+      contains(github.event.issue.labels.*.name, 'genome-ratification')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GENOME_BOT_TOKEN || secrets.github_token }}
+
+      - name: Extract ballot metadata
+        id: ballot
+        run: |
+          BODY="${{ github.event.issue.body }}"
+          PROPOSED_TAG=$(echo "$BODY" | grep -oP 'Proposed tag: \K[^ ]+' | head -1)
+          SOURCE_COMMIT=$(echo "$BODY" | grep -oP 'Source commit: \K[^ ]+' | head -1)
+          MERKLE_ROOT=$(echo "$BODY" | grep -oP 'Merkle root: \K[^ ]+' | head -1)
+          PRIOR_TAG=$(echo "$BODY" | grep -oP 'Prior tag: \K[^ ]+' | head -1)
+          echo "proposed_tag=$PROPOSED_TAG" >> $GITHUP_OUTPUT
+          echo "source_commit=$SOURCE_COMMIT" >> $GITHUP_OUTPUT
+          echo "merkle_root=$MERKLE_ROOT" >> $GITHUP_OUTPUT
+          echo "prior_tag=$PRIOR_TAG" >> $GITHUP_OUTPUT
+          echo "Ballot: $PROPOSED_TAG from $SOURCE_COMMIT (root $MERKLE_ROOT)"
+
+      - name: Verify proposed tag exists
+        run: |
+          if ! git rev-parse "refs/tags/${{ steps.ballot.outputs.proposed_tag }}^0" &>/dev/null; then
+            echo "Proposed tag ${{ steps.ballot.outputs.proposed_tag }} not found on remote"
+            exit 1
+          fi
+          echo "Tag verified: ${{ steps.ballot.outputs.proposed_tag }} -> $(git rev-parse refs/tags/${{ steps.ballot.outputs.proposed_tag }}^0)"
+
+      - name: Seal ratification verdict
+        run: |
+          cat > ratification_seal.json <<EOF
+          {
+            "type": "genome-ratification-seal",
+            "issue": ${{ github.event.issue.number }},
+            "proposed_tag": "${{ steps.ballot.outputs.proposed_tag }}}",
+            "source_commit": "${{ steps.ballot.outputs.source_commit }}}",
+            "merkle_root": "${{ steps.ballot.outputs.merkle_root }}}",
+            "prior_tag": "${{ steps.ballot.outputs.prior_tag }}}",
+            "ratified_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "ratified_by": "chamber-quorum",
+            "transition": "${{ steps.ballot.outputs.prior_tag }} -> ${{ steps.ballot.outputs.proposed_tag }}}"
+          }
+          EOF
+          echo "Ratification seal written for issue #${{ github.event.issue.number }}}"
+
+      - name: Commit ratification seal
+        run: |
+          git config user.name "genome-bot"
+          git config user.email "genome-bot@doitupsolutions810.local"
+          git add ratification_seal.json
+          git commit -m "seal: ratification of ${{ steps.ballot.outputs.proposed_tag }} (issue #${{ github.event.issue.number }})"
+          git push origin main
+
+      - name: Comment seal on issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `**Ratification sealed.** Genome transition `${{ steps.ballot.outputs.prior_tag }} → ${{ steps.ballot.outputs.proposed_tag }}\` is now an attested artifact on main. The seal commit references issue #${{ github.event.issue.number }} and binds the Merkle root `${{ steps.ballot.outputs.merkle_root }}\` to the chamber's verdict.`
+            });
