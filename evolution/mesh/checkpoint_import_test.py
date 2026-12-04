@@ -113,9 +113,9 @@ def test_importer_verifies_release_then_runs_git_backed_staging_drill():
         mesh_root = repo_root / "evolution" / "mesh"
         mesh_root.mkdir(parents=True)
         source_files = {
-            "preamble.py": b"POLICY = 'preserve-reversibility'\\n",
-            "service.py": b"status = 'healthy'\\n",
-            "routing.py": b"route = 'trusted'\\n",
+            "preamble.py": b"POLICY = 'preserve-reversibility'\n",
+            "service.py": b"status = 'healthy'\n",
+            "routing.py": b"route = 'trusted'\n",
         }
         for name, content in source_files.items():
             (mesh_root / name).write_bytes(content)
@@ -143,7 +143,7 @@ def test_importer_verifies_release_then_runs_git_backed_staging_drill():
         ).export(commit=commit)
         artifact = repo_root / "mesh-export.json"
         artifact.write_text(
-            json.dumps(export_data, indent=2, sort_keys=True) + "\\n",
+            json.dumps(export_data, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
 
