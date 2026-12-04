@@ -1,0 +1,102 @@
+name: Evolution Mesh generational checkpoint
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  checkpoint:
+    name: Verify and publish mesh checkpoint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the exact source commit
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run all mesh test scripts
+        env:
+          PYTHONPATH: evolution/mesh
+          PYTHONDONTWRITEBYTECODE: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r -d '' test_file; do
+            echo "::group::${test_file}"
+            python -B "${test_file}"
+            echo "::endgroup::"
+            count=$((count + 1))
+          done < <(find evolution/mesh -maxdepth 1 -type f \( -name '*-test.py' -o -name '*_test.py' \) -print0 | sort -z)
+          if [ "${count}" -eq 0 ]; then
+            echo "No mesh test scripts were found; refusing to publish."
+            exit 1
+          fi
+          echo "Executed ${count} mesh test scripts."
+
+      - name: Export deterministic Merkle manifest and bootstrap token
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          CONTROL12_GOVERNANCE_KEY: ${{ secrets.CONTROL12_GOVERNANCE_KEY }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python -B evolution/mesh/export_script.py \
+            --root evolution/mesh \
+            --preamble-path evolution/mesh/preamble.py \
+            --output dist/mesh-export.json
+
+      - name: Attest the exported mesh checkpoint
+        id: attest
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/mesh-export.json
+
+      - name: Preserve the Sigstore attestation bundle
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          test -s "${BUNDLE_PATH}"
+          cp "${BUNDLE_PATH}" dist/mesh-export.attestation.json
+
+      - name: Publish commit-tagged GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="mesh-${GITHUB_SHA}"
+          short_sha="${GITHUB_SHA:0:12}"
+          merkle_root="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["merkle_root"])')"
+          token_id="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["bootstrap_token"]["token_id"])')"
+          verification="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["bootstrap_token"]["verification"])')"
+          notes="$(printf 'Evolution Mesh generational checkpoint\n\n- Commit: %s\n- Merkle root: %s\n- Bootstrap token ID: %s\n- Token mode: %s\n\nAssets include the deterministic source manifest and Sigstore provenance bundle. Verify provenance with gh attestation verify mesh-export.json -R %s after downloading the manifest asset.' "${GITHUB_SHA}" "${merkle_root}" "${token_id}" "${verification}" "${GITHUB_REPOSITORY}")"
+
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${tag}" \
+              dist/mesh-export.json \
+              dist/mesh-export.attestation.json \
+              --clobber \
+              --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${tag}" \
+              dist/mesh-export.json \
+              dist/mesh-export.attestation.json \
+              --target "${GITHUB_SHA}" \
+              --title "Evolution Mesh checkpoint ${short_sha}" \
+              --notes "${notes}" \
+              --repo "${GITHUB_REPOSITORY}"
+          fi
