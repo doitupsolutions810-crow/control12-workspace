@@ -23,18 +23,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: commercial-ci-${{ github.ref }}
+  group: commercial-ci-${{ github.ref }
   cancel-in-progress: true
 
 jobs:
   check:
-    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted","linux","control12"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted","linux","control12"]') || 'ubuntu-24.04' }
     steps:
       - uses: actions/checkout@v4
       - name: Inventory workspace
         run: |
-          echo "mode=${{ github.event.inputs.mode || 'push' }}"
-          echo "runner_input=${{ github.event.inputs.runner || 'hosted' }}"
+          echo "mode=${{ github.event.inputs.mode || 'push' }"
+          echo "runner_input=${{ github.event.inputs.runner || 'hosted' }"
           echo "runner=${RUNNER_NAME:-none} os=${RUNNER_OS:-none}"
           ls -la
 
@@ -57,7 +57,7 @@ jobs:
           while IFS= read -r -d '' test_file; do
             echo "::group::${test_file}"
             python -B "${test_file}"
-            echo "::endgroup::"
+            echo "::endef::"
             count=$((count + 1))
           done < <(find evolution/mesh -maxdepth 1 -type f \( -name '*-test.py' -o -name '*_test.py' \) -print0 | sort -z)
           if [ "${count}" -eq 0 ]; then
@@ -66,15 +66,15 @@ jobs:
           fi
           echo "Executed ${count} Evolution Mesh test scripts."
       - name: Fail closed if commercial secrets missing
-        if: ${{ github.event.inputs.mode == 'commercial' }}
+        if: ${{ github.event.inputs.mode == 'commercial' }
         run: |
-          if [ -z "${{ secrets.CONTAINER_KEY_BASE64 }}" ]; then
+          if [ -z "${{ secrets.CONTAINER_KEY_BASE64 }" ]; then
             echo "FAIL_CLOSED: CONTAINER_KEY_BASE64 required for commercial mode"
             exit 1
           fi
 
   slim-probe:
-    if: ${{ github.event.inputs.runner != 'self-hosted' }}
+    if: ${{ github.event.inputs.runner != 'self-hosted' }
     runs-on: ubuntu-slim
     continue-on-error: true
     steps:
@@ -82,3 +82,17 @@ jobs:
         run: |
           echo "runner=${RUNNER_NAME:-none} os=${RUNNER_OS:-none} arch=${RUNNER_ARCH:-none}"
           uname -a
+
+  # Single source of truth for the release pipeline. Commercial CI gates
+  # on green tests, then delegates the Merkle export, Sigstore
+  # attestation, provenance rehearsal, and staging worker to the
+  # evolution-mesh-release workflow via workflow_call. The release
+  # workflow retains its own schedule trigger for nightly checkpoints
+  # and its own independent test step, so it never trusts this gate
+  # blindly — it re-verifies from the committed source.
+  mesh-release:
+    name: Evolution Mesh checkpoint release
+    needs: check
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }
+    uses: ./.github/workflows/evolution-mesh-release.yml
+    secrets: inherit
