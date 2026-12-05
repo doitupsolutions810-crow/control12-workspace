@@ -36,19 +36,21 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GENOME_BOT_TOKEN || secrets.github_token }}
+          token: ${{ secrets.GENOME_BOT_TOKEN || secrets.github_token }
 
       - name: Resolve ballot metadata
         id: ballot
         run: |
-          if [ "${{ github.event_name }}\ = "workflow_call" ]; then
-            echo "proposed_tag=${{ inputs.proposed_tag }}\ >> $GITHUP_OUTPUT
-            echo "source_commit=${{ inputs.source_commit }}\ >> $GITHUP_OUTPUT
-            echo "merkle_root=${{ inputs.merkle_root }}\ >> $GITHUP_OUTPUT
-            echo "prior_tag=${{ inputs.prior_tag }}\ >> $GITHUP_OUTPUT
-            echo "issue_number=${{ inputs.issue_number }}\ >> $GITHUP_OUTPUT
-            echo "Spine-triggered seal: ${{ inputs.prior_tag }} -> ${{ inputs.proposed_tag }}\n          else
-            BODY="${{ github.event.issue.body }}\n            PROPOSED_TAG=$(echo "$BODY" | grep -oP 'Proposed tag: \K[^ ]+' | head -1)
+          if [ "${{ github.event_name }" = "workflow_call" ]; then
+            echo "proposed_tag=${{ inputs.proposed_tag }" >> $GITHUP_OUTPUT
+            echo "source_commit=${{ inputs.source_commit }" >> $GITHUP_OUTPUT
+            echo "merkle_root=${{ inputs.merkle_root }" >> $GITHUP_OUTPUT
+            echo "prior_tag=${{ inputs.prior_tag }" >> $GITHUP_OUTPUT
+            echo "issue_number=${{ inputs.issue_number }" >> $GITHUP_OUTPUT
+            echo "Spine-triggered seal: ${{ inputs.prior_tag } -> ${{ inputs.proposed_tag }"
+          else
+            BODY="${{ github.event.issue.body }"
+            PROPOSED_TAG=$(echo "$BODY" | grep -oP 'Proposed tag: \K[^ ]+' | head -1)
             SOURCE_COMMIT=$(echo "$BODY" | grep -oP 'Source commit: \K[^ ]+' | head -1)
             MERKLE_ROOT=$(echo "$BODY" | grep -oP 'Merkle root: \K[^ ]+' | head -1)
             PRIOR_TAG=$(echo "$BODY" | grep -oP 'Prior tag: \K[^ ]+' | head -1)
@@ -56,39 +58,73 @@ jobs:
             echo "source_commit=$SOURCE_COMMIT" >> $GITHUP_OUTPUT
             echo "merkle_root=$MERKLE_ROOT" >> $GITHUP_OUTPUT
             echo "prior_tag=$PRIOR_TAG" >> $GITHUP_OUTPUT
-            echo "issue_number=${{ github.event.issue.number }}\ >> $GITHUP_OUTPUT
-            echo "Issue-triggered seal: $PRIOR_TAG -> $PROPOSED_TAG\n          fi
+            echo "issue_number=${{ github.event.issue.number }" >> $GITHUP_OUTPUT
+            echo "Issue-triggered seal: $PRIOR_TAG -> $PROPOSED_TAG"
+          fi
 
       - name: Verify proposed tag exists
         run: |
           if ! git rev-parse "refs/tags/${{ steps.ballot.outputs.proposed_tag }}^0" &>/dev/null; then
-            echo "Proposed tag ${{ steps.ballot.outputs.proposed_tag }} not found on remote"
+            echo "Proposed tag ${{ steps.ballot.outputs.proposed_tag } not found on remote"
             exit 1
           fi
-          echo "Tag verified: ${{ steps.ballot.outputs.proposed_tag }} -> $(git rev-parse refs/tags/${{ steps.ballot.outputs.proposed_tag }}^0)"
+          echo "Tag verified: ${{ steps.ballot.outputs.proposed_tag } -> $(git rev-parse refs/tags/${{ steps.ballot.outputs.proposed_tag }}^0)"
 
       - name: Seal ratification verdict
         run: |
           cat > ratification_seal.json <<EOF
           {
             "type": "genome-ratification-seal",
-            "issue": ${{ steps.ballot.outputs.issue_number }},
-            "proposed_tag": "${{ steps.ballot.outputs.proposed_tag }}}",
-            "source_commit": "${{ steps.ballot.outputs.source_commit }}}",
-            "merkle_root": "${{ steps.ballot.outputs.merkle_root }}}",
-            "prior_tag": "${{ steps.ballot.outputs.prior_tag }}}",
+            "issue": ${{ steps.ballot.outputs.issue_number },
+            "proposed_tag": "${{ steps.ballot.outputs.proposed_tag }"",
+            "source_commit": "${{ steps.ballot.outputs.source_commit }"",
+            "merkle_root": "${{ steps.ballot.outputs.merkle_root }"",
+            "prior_tag": "${{ steps.ballot.outputs.prior_tag }"",
             "ratified_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "ratified_by": "chamber-quorum",
-            "transition": "${{ steps.ballot.outputs.prior_tag }} -> ${{ steps.ballot.outputs.proposed_tag }}}",
-            "trigger": "${{ github.event_name }}\n          }
+            "transition": "${{ steps.ballot.outputs.prior_tag } -> ${{ steps.ballot.outputs.proposed_tag }"",
+            "trigger": "${{ github.event_name }"
+          }
           EOF
-          echo "Ratification seal written for ${{ steps.ballot.outputs.proposed_tag }}\n
+          echo "Ratification seal written for ${{ steps.ballot.outputs.proposed_tag }"
+
+      - name: Record checkpoint ratification as Brier outcome
+        if: success()
+        env:
+          OUTCOME_PROGRAM: evolution-mesh-checkpoint
+          OUTCOME_TASK: ${{ steps.ballot.outputs.proposed_tag }
+          OUTCOME_CONFIDENCE: "0.95"
+          OUTCOME_ACTOR: chamber-quorum
+          OUTCOME_PRIOR: ${{ steps.ballot.outputs.prior_tag }
+          OUTCOME_TS: ${{ github.run_id }
+          PYTHONPATH: evolution/mesh
+          PYTHONDONTWRITEBYTECODE: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          import os
+          from outcome_reporter import OutcomeReporter, OutcomeReport, OutcomeKind
+          r = OutcomeReporter()
+          result = r.report([OutcomeReport(
+              program_id=os.environ["OUTCOME_PROGRAM"],
+              task_id=os.environ["OUTCOME_TASK"],
+              kind=OutcomeKind.CHECKPOINT_RATIFIED,
+              confidence=float(os.environ["OUTCOME_CONFIDENCE"]),
+              evidence=f"chamber quorum ratified {os.environ['OUTCOME_TASK']} from {os.environ['OUTCOME_PRIOR']}",
+              actor=os.environ["OUTCOME_ACTOR"],
+              timestamp=int(os.environ["OUTCOME_TS"]),
+          )])
+          print("outcome ledger seal:", result.ledger_hash[:16])
+          print("positive:", result.positive_count)
+          PY
+
       - name: Commit ratification seal
         run: |
           git config user.name "genome-bot"
           git config user.email "genome-bot@doitupsolutions810.local"
           git add ratification_seal.json
-          git commit -m "seal: ratification of ${{ steps.ballot.outputs.proposed_tag }} (issue #${{ steps.ballot.outputs.issue_number }})"
+          git commit -m "seal: ratification of ${{ steps.ballot.outputs.proposed_tag } (issue #${{ steps.ballot.outputs.issue_number })"
           git push origin main
 
       - name: Comment seal on issue
@@ -99,6 +135,6 @@ jobs:
             github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: ${{ steps.ballot.outputs.issue_number }},
-              body: `**Ratification sealed.** Genome transition `${{ steps.ballot.outputs.prior_tag }} → ${{ steps.ballot.outputs.proposed_tag }}\` is now an attested artifact on main. The seal commit references issue #${{ steps.ballot.outputs.issue_number }} and binds the Merkle root `${{ steps.ballot.outputs.merkle_root }}\` to the chamber's verdict. Trigger: ${{ github.event_name }}.`
+              issue_number: ${{ steps.ballot.outputs.issue_number },
+              body: `**Ratification sealed.** Genome transition `${{ steps.ballot.outputs.prior_tag } → ${{ steps.ballot.outputs.proposed_tag }\` is now an attested artifact on main. The seal commit references issue #${{ steps.ballot.outputs.issue_number } and binds the Merkle root `${{ steps.ballot.outputs.merkle_root }\` to the chamber's verdict. Trigger: ${{ github.event_name }.`
             });
