@@ -26,7 +26,6 @@ jobs:
         env:
           PYTHONPATH: evolution/mesh
           PYTHONDONTWRITEBYTECODE: "1"
-          SUMMARY_PATH: ${{ github.step-summary }}}
         shell: bash
         run: |
           set -euo pipefail
@@ -40,6 +39,7 @@ jobs:
 
           key = Ed25519PrivateKey.generate()
           digest = hashlib.sha256(b"staging-payload").hexdigest()
+          submit = getattr(DurableWorkerService, "submit")
           with tempfile.TemporaryDirectory() as tmp:
               svc = DurableWorkerService(Path(tmp)/"staging.sqlite", lease_seconds=20,
                                           max_clock_skew_seconds=5)
@@ -47,7 +47,7 @@ jobs:
                                 ["python"],["tenant-a"], approved=True, actor="operator", now=1000)
               submits = []
               for tid, idem, now in [("std-old","s1",1000),("lf-new","s2",1001),("parked","s3",1002),("audit","s4",1003)]:
-                  submits.append(svc["Submit"](tid,"tenant-a",["python"],digest,idempotency_key=idem,now=now))
+                  submits.append(submit(svc,tid,"tenant-a",["python"],digest,idempotency_key=idem,now=now))
               for s in submits:
                   assert s["duplicate"] is False
               svc.set_allocation("lf-new","tenant-a",priority=70,action="lease_first",actor="actuator",now=1100)
