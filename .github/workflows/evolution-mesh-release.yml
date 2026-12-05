@@ -83,7 +83,6 @@ jobs:
               prior="${candidate}"
             fi
           fi
-          # Also check git history for any committed ratification seal artifacts
           sealed="$(git log --diff-filter=A --name-only --pretty=format: -- '**/ratification_seal.json' | grep -v '^$' | tail -n 1 || true)"
           if [ -n "${sealed}" ] && [ -f "${sealed}" ]; then
             candidate="$(python -c 'import json; d=json.load(open("'"${sealed}"'"", encoding="utf-8")); print(d.get("proposed_tag", ""))' 2>/dev/null || true)"
@@ -146,7 +145,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="mesh-${{ github.sha }}\"
-          short_sha="${{ github.sha:0:12 }}\"
+          short_sha="${tag:5:12}"
           merkle_root="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["merkle_root"])')"
           token_id="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["bootstrap_token"]["token_id"])')"
           verification="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["bootstrap_token"]["verification"])')"
