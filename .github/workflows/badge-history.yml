@@ -1,0 +1,49 @@
+name: badge-history
+
+on:
+  workflow_run:
+    workflows: ["federation-simulator-ci", "commercial-ci", "evolution-mesh-release", "genome-snapshot", "pages", "preamble-anchor-polling", "ratification-seal", "rootless-oci-host-rehearsal", "self-hosted-probe", "simulator-badge"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+jobs:
+  append-history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Append badge status to rolling history
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime, hashlib
+          from pathlib import Path
+          gate = os.environ.get("GATE_NAME", "unknown")
+          status = os.environ.get("CONCLUSION", "unknown")
+          ts = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+          entry = {"gate": gate, "status": status, "timestamp": ts}
+          p = Path(".github/badges/history.json")
+          hist = []
+          if p.exists():
+              try:
+                  hist = json.loads(p.read_text())
+              except Exception:
+                  hist = []
+          hist.append(entry)
+          hist = hist[-100:]
+          p.parent.mkdir(parents=True, exist_ok=True)
+          p.write_text(json.dumps(hist, indent=1))
+          print(f"appended {gate}={status} at {ts}, history length {len(hist)}")
+          PY
+        env:
+          GATE_NAME: ${{ github.event.workflow_run.name}}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion}}
+      - name: Commit history
+        run: |
+          git config user.name "badge-history-bot"
+          git config user.email "badge-history@users.noreply.github.com"
+          git add .github/badges/history.json
+          git diff --cached --quiet || git commit -m "skip-ci: append badge history for ${{ github.event.workflow_run.name}}"
+          git push
