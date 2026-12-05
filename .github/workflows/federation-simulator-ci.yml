@@ -1,0 +1,33 @@
+name: Federation Simulator CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'evolution/mesh/**'
+      - '.github/workflows/federation-simulator-ci.yml'
+
+jobs:
+  simulator-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha}}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run federation simulator fourteen-path suite
+        env:
+          PYTHONPATH: evolution/mesh
+        run: |
+          python -m pytest evolution/mesh/federation_simulator_test.py -v --tb=short
+          if [ $? -ne 0 ]; then
+            echo "FEDERATION SIMULATOR GATE FAILED — seal survival broken under adversarial input"
+            exit 1
+          fi
+          echo "All fourteen simulator paths green. Seals hold across a hundred rounds."
