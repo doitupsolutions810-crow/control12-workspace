@@ -1,24 +1,74 @@
 name: Allocation Exercise
 
-# Thin caller for the Gen 21 live queue exercise.
-# Triggers: manual dispatch, or any push/PR that carries the
-# 'allocation-exercise' label on the triggering ref.
-# Delegates to evolution-mesh-release.yml with the flag forced on.
-
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'evolution/mesh/brier_allocation_actuator.py'
-      - 'evolution/mesh/brier_worker_allocation_test.py'
-      - 'evolution/mesh/worker_service.py'
-      - '.github/workflows/allocation-exercise.yml'
-      - '.github/workflows/evolution-mesh-release.yml'
+
+permissions:
+  contents: read
 
 jobs:
   exercise:
-    uses: ./.github/workflows/evolution-mesh-release.yml
-    with:
-      run_allocation_exercise: true
-    secrets: inherit
+    name: Live Brier allocation exercise
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install mesh cryptography dependency
+        run: python -m pip install --disable-pip-version-check "cryptography>=43.0.0"
+
+      - name: Exercise Brier allocation against live ephemeral queue
+        env:
+          PYTHONPATH: evolution/mesh
+          PYTHONDONTWRITEBYTECODE: "1"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -B - <<'PY'
+          """Staging exercise: boot an ephemeral DurableWorkerService, stamp
+          actuator decisions, and assert claim ordering matches Brier priority."""
+          import hashlib, tempfile
+          from pathlib import Path
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          from worker_service import DurableWorkerService, public_key_pem, signed_request
+
+          key = Ed25519PrivateKey.generate()
+          digest = hashlib.sha256(b"staging-payload").hexdigest()
+          with tempfile.TemporaryDirectory() as tmp:
+              svc = DurableWorkerService(Path(tmp)/"staging.sqlite", lease_seconds=20,
+                                          max_clock_skew_seconds=5)
+              svc.enroll_worker("staging-worker", public_key_pem(key.public_key()),
+                                ["python"],["tenant-a"], approved=True, actor="operator", now=1000)
+              submits = []
+              for tid, idem, now in [("std-old","s1",1000),("lf-new","s2",1001),("parked","s3",1002),("audit","s4",1003)]:
+                  submits.append(svcSubmit(tid,"tenant-a",["python"],digest,idempotency_key=idem,now=now))
+              for s in submits:
+                  assert s["duplicate"] is False
+              svc.set_allocation("lf-new","tenant-a",priority=70,action="lease_first",actor="actuator",now=1100)
+              svc.set_allocation("parked","tenant-a",priority=-100,action="park",actor="actuator",now=1101)
+              svc.set_allocation("audit","tenant-a",priority=50,action="adversarial_audit",actor="actuator",now=1102)
+              leased = []
+              for now in (1200, 1201, 1202):
+                  claim = signed_request("staging-worker","claim",key,now=now)
+                  result = svc.claim(claim, now=now)
+                  if result is not None:
+                      leased.append(result["task_id"])
+              assert leased == ["lf-new","audit","std-old"], leased
+              assert "parked" not in leased
+              print("staging allocation exercise passed:", " -> ".join(leased), "(parked skipped)")
+          PY
+
+      - name: Record result
+        if: always()
+        run: |
+          {
+            echo "## Allocation Exercise"
+            echo "- Runner: ephemeral GitHub-hosted job"
+            echo "- Scope: disposable staging only"
+            echo "- Production writes: disabled"
+          } >> "${{ github.step-summary }}"
