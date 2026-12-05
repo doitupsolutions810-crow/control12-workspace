@@ -26,13 +26,14 @@ jobs:
         env:
           PYTHONPATH: evolution/mesh
           PYTHONDONTWRITEBYTECODE: "1"
+          SUMMARY_PATH: ${{ github.step-summary }}}
         shell: bash
         run: |
           set -euo pipefail
           python -B - <<'PY'
           """Staging exercise: boot an ephemeral DurableWorkerService, stamp
           actuator decisions, and assert claim ordering matches Brier priority."""
-          import hashlib, tempfile
+          import hashlib, os, tempfile
           from pathlib import Path
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           from worker_service import DurableWorkerService, public_key_pem, signed_request
@@ -46,7 +47,7 @@ jobs:
                                 ["python"],["tenant-a"], approved=True, actor="operator", now=1000)
               submits = []
               for tid, idem, now in [("std-old","s1",1000),("lf-new","s2",1001),("parked","s3",1002),("audit","s4",1003)]:
-                  submits.append(svcSubmit(tid,"tenant-a",["python"],digest,idempotency_key=idem,now=now))
+                  submits.append(svc["Submit"](tid,"tenant-a",["python"],digest,idempotency_key=idem,now=now))
               for s in submits:
                   assert s["duplicate"] is False
               svc.set_allocation("lf-new","tenant-a",priority=70,action="lease_first",actor="actuator",now=1100)
@@ -61,14 +62,6 @@ jobs:
               assert leased == ["lf-new","audit","std-old"], leased
               assert "parked" not in leased
               print("staging allocation exercise passed:", " -> ".join(leased), "(parked skipped)")
+              with open(os.environ["SUMMARY_PATH"], "a", encoding="utf-8") as f:
+                  f.write("## Allocation Exercise\n- Result: passed\n- Order: " + " -> ".join(leased) + "\n- Parked: skipped\n")
           PY
-
-      - name: Record result
-        if: always()
-        run: |
-          {
-            echo "## Allocation Exercise"
-            echo "- Runner: ephemeral GitHub-hosted job"
-            echo "- Scope: disposable staging only"
-            echo "- Production writes: disabled"
-          } >> "${{ github.step-summary }}"
