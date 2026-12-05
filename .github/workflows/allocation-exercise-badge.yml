@@ -18,10 +18,9 @@ jobs:
           ref: main
 
       - name: Write badge
-        env:
-          CONCLUSION: ${{ github.event.workflow_run.conclusion }} ${{ '' }
         run: |
           mkdir -p .github/badges
+          CONCLUSION="${{ github.event.workflow_run.conclusion }}"
           if [ "$CONCLUSION" = "success" ]; then
             COLOR=brightgreen
             MESSAGE=passing
