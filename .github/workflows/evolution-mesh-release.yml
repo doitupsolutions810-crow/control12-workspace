@@ -96,7 +96,7 @@ jobs:
 
       - name: Export deterministic Merkle manifest and bootstrap token
         env:
-          GITHUB_SHA: ${{ github.sha }
+          GIVEN_SHA: ${{ github.sha }
           CONTROL12_GOVERNANCE_KEY: ${{ secrets.CONTROL12_GOVERNANCE_KEY }
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
@@ -133,7 +133,7 @@ jobs:
             --repo "${{ github.repository }" \
             --repo-root . \
             --source-ref refs/heads/main \
-            --checkpoint-id "mesh-${{ github.sha }}" \
+            --checkpoint-id "mesh-${{ github.sha }" \
             --node-id staging-node
 
       - name: Publish commit-tagged GitHub Release
@@ -217,7 +217,7 @@ jobs:
             --repo "${{ github.repository }" \
             --repo-root . \
             --source-ref refs/heads/main \
-            --checkpoint-id "worker-${{ github.sha }}" \
+            --checkpoint-id "worker-${{ github.sha }" \
             --node-id "ephemeral-runner-${{ github.run_id }"
 
       - name: Exercise Brier allocation against live ephemeral queue
