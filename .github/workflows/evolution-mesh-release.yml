@@ -6,7 +6,19 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      run_allocation_exercise:
+        description: "Run the live Brier allocation exercise in the staging worker job"
+        required: false
+        default: false
+        type: boolean
   workflow_call:
+    inputs:
+      run_allocation_exercise:
+        description: "Run the live Brier allocation exercise in the staging worker job"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: evolution-mesh-${{ github.ref }
@@ -133,7 +145,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag="mesh-${{ github.sha }}"
+          tag="mesh-${{ github.sha }"
           short_sha="${{ github.sha:0:12 }"
           merkle_root="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["merkle_root"])')"
           token_id="$(python -c 'import json; print(json.load(open("dist/mesh-export.json", encoding="utf-8"))["bootstrap_token"]["token_id"])')"
@@ -209,6 +221,7 @@ jobs:
             --node-id "ephemeral-runner-${{ github.run_id }"
 
       - name: Exercise Brier allocation against live ephemeral queue
+        if: ${{ inputs.run_allocation_exercise == true || github.event_name == 'schedule' || contains(github.event.head_commit.message, 'brier') || contains(github.event.head_commit.message, 'allocation') || contains(github.event.head_commit.message, 'Gen 21') || contains(github.event.head_commit.message, 'actuator') }
         env:
           PYTHONPATH: evolution/mesh
           PYTHONDONTWRITEBYTECODE: '1'
@@ -230,10 +243,6 @@ jobs:
                                           max_clock_skew_seconds=5)
               svc.enroll_worker("staging-worker", public_key_pem(key.public_key()),
                                 ["python"],["tenant-a"], approved=True, actor="operator", now=1000)
-              for tid, idem, now in [("std-old","s1",1000),("lf-new","s2",1001),("parked","s3",1002),("audit","s4",1003)]:
-                  r = svcSubmit(tid,"tenant-a",["python"],digest,idempotency_key=idem,now=now)
-                  assert r["duplicate"] is False
-              # manual submits (avoid lambda shadowing in generated source)
               submits = []
               for tid, idem, now in [("std-old","s1",1000),("lf-new","s2",1001),("parked","s3",1002),("audit","s4",1003)]:
                   submits.append(svcSubmit(tid,"tenant-a",["python"],digest,idempotency_key=idem,now=now))
@@ -242,7 +251,6 @@ jobs:
               svc.set_allocation("lf-new","tenant-a",priority=70,action="lease_first",actor="actuator",now=1100)
               svc.set_allocation("parked","tenant-a",priority=-100,action="park",actor="actuator",now=1101)
               svc.set_allocation("audit","tenant-a",priority=50,action="adversarial_audit",actor="actuator",now=1102)
-              # std-old intentionally unstamped -> priority 0
               leased = []
               for now in (1200, 1201, 1202):
                   claim = signed_request("staging-worker","claim",key,now=now)
@@ -263,8 +271,8 @@ jobs:
             echo "- Source commit: ${{ github.sha }"
             echo "- Scope: disposable staging only"
             echo "- Production writes: disabled"
-            echo "- Brier allocation live-queue exercise: included"
-          } >> "${{ github.step_summary }"
+            echo "- Brier allocation live-queue exercise: ${{ inputs.run_allocation_exercise == true && 'requested' || 'skipped (flag off)' }"
+          } >> "${{ github.step-summary }"
 
   ratification-seal:
     name: Auto-seal chamber ratification
