@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {"gate": "simulator", "status": "passing", "timestamp": "2026-12-04T00:31:00Z"},
+    {"gate": "commercial-ci", "status": "passing", "timestamp": "2026-12-04T00:28:00Z"},
+    {"gate": "evolution-mesh-release", "status": "passing", "timestamp": "2026-12-04T00:28:00Z"},
+    {"gate": "federation-simulator-ci", "status": "passing", "timestamp": "2026-12-04T00:18:00Z"},
+    {"gate": "genome-snapshot", "status": "passing", "timestamp": "2026-12-04T00:18:00Z"},
+    {"gate": "pages", "status": "passing", "timestamp": "2026-12-04T00:22:00Z"},
+    {"gate": "preamble-anchor-polling", "status": "passing", "timestamp": "2026-12-04T00:18:00Z"},
+    {"gate": "ratification-seal", "status": "passing", "timestamp": "2026-12-04T00:18:00Z"},
+    {"gate": "rootless-oci-host-rehearsal", "status": "passing", "timestamp": "2026-12-04T00:18:00Z"},
+    {"gate": "self-hosted-probe", "status": "passing", "timestamp": "2026-12-04T00:18:00Z"}
+  ]
+}

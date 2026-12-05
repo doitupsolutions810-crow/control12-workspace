@@ -16,6 +16,7 @@
   .failing { color: #ff5f56; }
   .unknown { color: #888; }
   .card .ts { color: #777; font-size: 0.75rem; margin-top: 0.4rem; }
+  .spark { font-size: 0.7rem; color: #666; margin-top: 0.5rem; line-height: 1.4; word-break: break-all; }
   .workflows { list-style: none; padding: 0; }
   .workflows li { border-bottom: 1px solid #222; padding: 0.6rem 0; }
   .workflows a { color: #7fb3ff; text-decoration: none; }
@@ -72,9 +73,26 @@ async function loadBadge(name) {
   }
 }
 
+async function loadHistory() {
+  try {
+    const res = await fetch(BADGE_BASE + "history.json?t=" + Date.now());
+    if (!res.ok) throw new Error("missing");
+    const data = await res.json();
+    return data.entries || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function sparklineFor(gate, entries) {
+  const gateEntries = entries.filter(e => e.gate === gate).slice(-12);
+  if (!gateEntries.length) return "no history yet";
+  return gateEntries.map(e => e.status === "passing" ? "●" : e.status === "failing" ? "×" : "·").join(" ");
+}
+
 async function load() {
   const wall = document.getElementById("wall");
-  const results = await Promise.all(BADGES.map(loadBadge));
+  const [results, history] = await Promise.all([Promise.all(BADGES.map(loadBadge)), loadHistory()]));
   results.forEach(b => {
     const card = document.createElement("div");
     card.className = "card";
@@ -87,9 +105,13 @@ async function load() {
     const ts = document.createElement("div");
     ts.className = "ts";
     ts.textContent = b.timestamp ? new Date(b.timestamp).toLocaleString() : b.message;
+    const spark = document.createElement("div");
+    spark.className = "spark";
+    spark.textContent = sparklineFor(b.name, history);
     card.appendChild(name);
     card.appendChild(state);
     card.appendChild(ts);
+    card.appendChild(spark);
     wall.appendChild(card);
   });
   const list = document.getElementById("list");
@@ -107,7 +129,7 @@ async function load() {
     list.appendChild(li);
   });
   results.forEach((b, i) => {
-    const dot = list children[i].querySelector(".dot");
+    const dot = list.children[i].querySelector(".dot");
     if (dot) dot.className = "dot " + b.status;
   });
 }
