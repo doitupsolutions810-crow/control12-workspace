@@ -1,11 +1,13 @@
 """Generation 15 durable worker queue with signed, replay-protected worker requests.
 
 The queue transports task metadata and content digests only. It never executes payloads.
+Generation 21 wires Brier allocation decisions into claim ordering: lease-first
+programs surface first, parked programs are skipped, adversarial audits elevate.
 """
 from __future__ import annotations
 import hashlib, json, re, sqlite3, time, uuid
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable, Optional
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -25,13 +27,17 @@ def public_key_pem(key):
 
 class DurableWorkerService:
     """SQLite single-writer queue; deploy behind an authenticated TLS/API gateway."""
+    PARK_FLOOR = -100
+
     def __init__(self, database: str | Path, *, lease_seconds: int = 60,
-                 max_clock_skew_seconds: int = 30):
+                 max_clock_skew_seconds: int = 30,
+                 allocation_resolver: Optional[Callable] = None):
         if lease_seconds < 5 or max_clock_skew_seconds < 0:
             raise WorkerServiceError("invalid-service-timing")
         self.database = str(database)
         self.lease_seconds = lease_seconds
         self.max_clock_skew_seconds = max_clock_skew_seconds
+        self.allocation_resolver = allocation_resolver
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=FULL")
@@ -48,14 +54,32 @@ class DurableWorkerService:
               lease_owner TEXT, lease_token TEXT, lease_until INTEGER,
               attempts INTEGER NOT NULL DEFAULT 0, result_digest TEXT,
               completed_at INTEGER, idempotency_key TEXT NOT NULL,
+              allocation_priority INTEGER NOT NULL DEFAULT 0,
+              allocation_action TEXT,
               UNIQUE(tenant_id, idempotency_key)
             );
             CREATE INDEX IF NOT EXISTS task_claim_idx ON tasks(state, created_at);
+            CREATE INDEX IF NOT EXISTS task_alloc_idx ON tasks(state, allocation_priority DESC, created_at);
             CREATE TABLE IF NOT EXISTS worker_nonces(
               worker_id TEXT NOT NULL, nonce TEXT NOT NULL, used_at INTEGER NOT NULL,
               PRIMARY KEY(worker_id, nonce)
             );
+            CREATE TABLE IF NOT EXISTS allocation_log(
+              task_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
+              priority INTEGER NOT NULL, action TEXT NOT NULL,
+              actor TEXT NOT NULL, sealed_at INTEGER NOT NULL,
+              entry_hash TEXT NOT NULL
+            );
             """)
+            self._migrate(db)
+
+    def _migrate(self, db):
+        cols = {row[1] for row in db.execute("PRAGMA table_info(tasks)").fetchall()}
+        if "allocation_priority" not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN allocation_priority INTEGER NOT NULL DEFAULT 0")
+        if "allocation_action" not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN allocation_action TEXT")
+
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=15, isolation_level="IMMEDIATE")
         db.row_factory = sqlite3.Row
@@ -118,6 +142,24 @@ class DurableWorkerService:
                 raise WorkerServiceError("duplicate-task-id") from exc
         return {"task_id": task_id, "state": "queued", "duplicate": False}
 
+    def set_allocation(self, task_id: str, tenant_id: str, *, priority: int, action: str,
+                       actor: str, now: int | None = None):
+        """Stamp a Brier allocation decision onto a queued task and seal it."""
+        task_id, tenant_id, actor = _id(task_id, "task-id"), _id(tenant_id, "tenant-id"), _id(actor, "actor")
+        action = _id(action, "allocation-action")
+        current = int(time.time() if now is None else now)
+        entry = {"task_id": task_id, "tenant_id": tenant_id, "priority": priority,
+                 "action": action, "actor": actor, "sealed_at": current}
+        entry_hash = hashlib.sha256(canonical(entry)).hexdigest()
+        with self._connect() as db:
+            cur = db.execute("UPDATE tasks SET allocation_priority=?, allocation_action=? WHERE task_id=? AND tenant_id=? AND state='queued'",
+                             (priority, action, task_id, tenant_id))
+            if cur.rowcount != 1:
+                raise WorkerServiceError("task-not-queued-or-missing")
+            db.execute("INSERT INTO allocation_log VALUES(?,?,?,?,?,?,?)",
+                       (task_id, tenant_id, priority, action, actor, current, entry_hash))
+        return {"task_id": task_id, "priority": priority, "action": action, "entry_hash": entry_hash}
+
     def _authenticate(self, envelope, *, now: int | None = None):
         try:
             payload = envelope["payload"]
@@ -155,8 +197,12 @@ class DurableWorkerService:
         caps, tenants = set(json.loads(worker["capabilities_json"])), set(json.loads(worker["tenants_json"]))
         with self._connect() as db:
             db.execute("UPDATE tasks SET state='queued',lease_owner=NULL,lease_token=NULL,lease_until=NULL WHERE state='leased' AND lease_until<=?", (current,))
-            rows = db.execute("SELECT * FROM tasks WHERE state='queued' ORDER BY created_at,task_id").fetchall()
+            rows = db.execute(
+                "SELECT * FROM tasks WHERE state='queued' ORDER BY allocation_priority DESC, created_at, task_id"
+            ).fetchall()
             for task in rows:
+                if task["allocation_priority"] <= self.PARK_FLOOR:
+                    continue
                 if task["tenant_id"] not in tenants or not set(json.loads(task["required_json"])) <= caps:
                     continue
                 token = uuid.uuid4().hex
@@ -166,7 +212,9 @@ class DurableWorkerService:
                 return {"task_id": task["task_id"], "tenant_id": task["tenant_id"],
                         "required_capabilities": json.loads(task["required_json"]),
                         "payload_digest": task["payload_digest"], "lease_token": token,
-                        "lease_until": until, "attempt": task["attempts"] + 1}
+                        "lease_until": until, "attempt": task["attempts"] + 1,
+                        "allocation_priority": task["allocation_priority"],
+                        "allocation_action": task["allocation_action"]}
         return None
 
     def heartbeat(self, envelope, *, now: int | None = None):
@@ -201,7 +249,7 @@ class DurableWorkerService:
     def task_status(self, task_id: str, tenant_id: str):
         task_id, tenant_id = _id(task_id, "task-id"), _id(tenant_id, "tenant-id")
         with self._connect() as db:
-            row = db.execute("SELECT task_id,tenant_id,payload_digest,state,created_at,attempts,result_digest,completed_at FROM tasks WHERE task_id=? AND tenant_id=?",
+            row = db.execute("SELECT task_id,tenant_id,payload_digest,state,created_at,attempts,result_digest,completed_at,allocation_priority,allocation_action FROM tasks WHERE task_id=? AND tenant_id=?",
                              (task_id, tenant_id)).fetchone()
         if row is None:
             raise WorkerServiceError("task-not-found")
