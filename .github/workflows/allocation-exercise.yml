@@ -62,6 +62,7 @@ jobs:
               assert leased == ["lf-new","audit","std-old"], leased
               assert "parked" not in leased
               print("staging allocation exercise passed:", " -> ".join(leased), "(parked skipped)")
-              with open(os.environ["SUMMARY_PATH"], "a", encoding="utf-8") as f:
+              summary = os.environ["GUTHUB_STEP_SUMMARY"]
+              with open(summary, "a", encoding="utf-8") as f:
                   f.write("## Allocation Exercise\n- Result: passed\n- Order: " + " -> ".join(leased) + "\n- Parked: skipped\n")
           PY
