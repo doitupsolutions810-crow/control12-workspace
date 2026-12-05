@@ -17,33 +17,27 @@ jobs:
         with:
           ref: main
 
-      - name: Determine status
-        id: status
-        run: |
-          if [ "${{ github.event.workflow_run.conclusion }}\ = "success" ]; then
-            echo "color=brightgreen" >> $GIT_SYNC_REF
-            echo "label=allocation-exercise" >> $GIT_SYNC_REF
-            echo "message=passing" >> $GIT_SYNC_REF
-            echo "timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GIT_SYNC_REF
-          else
-            echo "color=red" >> $GIT_SYNC_REF
-            echo "label=allocation-exercise" >> $GIT_SYNC_REF
-            echo "message=failing" >> $GIT_SYNC_REF
-            echo "timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GIT_SYNC_REF
-          fi
-
-      - name: Update badge file
+      - name: Write badge
+        env:
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }
         run: |
           mkdir -p .github/badges
+          if [ "$CONCLUSION" = "success" ]; then
+            COLOR=brightgreen
+            MESSAGE=passing
+          else
+            COLOR=red
+            MESSAGE=failing
+          fi
           cat > .github/badges/allocation-exercise.json <<EOF
           {
             "schemaVersion": 1,
-            "label": "${{ steps.status.outputs.label || 'allocation-exercise'}}",
-            "message": "${{ steps.status.outputs.message || 'unknown'}}",
-            "color": "${{ steps.status.outputs.color || 'lightgray'}}",
+            "label": "allocation-exercise",
+            "message": "$MESSAGE",
+            "color": "$COLOR",
             "namedLogo": "github-actions",
-            "isError": "${{ steps.status.outputs.color == 'red'}}",
-            "timestamp": "${{ steps.status.outputs.timestamp || ''}}"
+            "isError": $([ "$COLOR" = "red" ] && echo true || echo false),
+            "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           }
           EOF
 
@@ -53,5 +47,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .github/badges/allocation-exercise.json
           git diff --staged --quiet && exit 0
-          git commit -m "badge: allocation-exercise ${{ steps.status.outputs.message }} at ${{ steps.status.outputs.timestamp }} [skip ci]"
+          git commit -m "badge: allocation-exercise $MESSAGE [skip ci]"
           git push
