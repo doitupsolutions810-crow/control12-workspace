@@ -1,0 +1,24 @@
+name: Allocation Exercise
+
+# Thin caller for the Gen 21 live queue exercise.
+# Triggers: manual dispatch, or any push/PR that carries the
+# 'allocation-exercise' label on the triggering ref.
+# Delegates to evolution-mesh-release.yml with the flag forced on.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'evolution/mesh/brier_allocation_actuator.py'
+      - 'evolution/mesh/brier_worker_allocation_test.py'
+      - 'evolution/mesh/worker_service.py'
+      - '.github/workflows/allocation-exercise.yml'
+      - '.github/workflows/evolution-mesh-release.yml'
+
+jobs:
+  exercise:
+    uses: ./.github/workflows/evolution-mesh-release.yml
+    with:
+      run_allocation_exercise: true
+    secrets: inherit
