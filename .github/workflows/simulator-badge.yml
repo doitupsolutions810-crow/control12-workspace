@@ -1,0 +1,57 @@
+name: Simulator Status Badge
+
+on:
+  workflow_run:
+    workflows: ["Federation Simulator CI"]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  badge:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Determine status
+        id: status
+        run: |
+          if [ "${{ github.event.workflow_run.conclusion }}" = "success" ]; then
+            echo "color=brightgreen" >> $GIT_SYNC_REF
+            echo "label=simulator" >> $GIT_SYNC_REF
+            echo "message=passing" >> $GIT_SYNC_REF
+            echo "timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GIT_SYNC_REF
+          else
+            echo "color=red" >> $GIT_SYNC_REF
+            echo "label=simulator" >> $GIT_SYNC_REF
+            echo "message=failing" >> $GIT_SYNC_REF
+            echo "timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> $GIT_SYNC_REF
+          fi
+
+      - name: Update badge file
+        run: |
+          mkdir -p .github/badges
+          cat > .github/badges/simulator.json <<EOF
+          {
+            "schemaVersion": 1,
+            "label": "${{ steps.status.outputs.label || 'simulator'}}",
+            "message": "${{ steps.status.outputs.message || 'unknown'}}",
+            "color": "${{ steps.status.outputs.color || 'lightgray'}}",
+            "namedLogo": "github-actions",
+            "isError": "${{ steps.status.outputs.color == 'red'}}",
+            "timestamp": "${{ steps.status.outputs.timestamp || ''}}"
+          }
+          EOF
+
+      - name: Commit and push badge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/badges/simulator.json
+          git diff --staged --quiet && exit 0
+          git commit -m "badge: simulator ${{ steps.status.outputs.message }} at ${{ steps.status.outputs.timestamp }} [skip ci]"
+          git push
