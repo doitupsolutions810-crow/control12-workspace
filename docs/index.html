@@ -3,16 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Federation Simulator Status</title>
+<title>Federation Status Wall</title>
 <style>
   :root { color-scheme: dark; }
-  body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0d0d0d; color: #e6e6e6; margin: 0; padding: 2rem; max-width: 720px; }
+  body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #0d0d0d; color: #e6e6e6; margin: 0; padding: 2rem; max-width: 960px; }
   h1 { font-size: 1.1rem; letter-spacing: 0.08em; text-transform: uppercase; color: #888; }
-  .status { font-size: 2.4rem; font-weight: 700; margin: 0.5rem 0; }
+  .wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; margin: 1.5rem 0 2.5rem; }
+  .card { border: 1px solid #222; border-radius: 6px; padding: 1rem; background: #141414; }
+  .card .name { font-size: 0.85rem; color: #999; margin-bottom: 0.4rem; word-break: break-all; }
+  .card .state { font-size: 1.3rem; font-weight: 700; }
   .passing { color: #3ddc84; }
   .failing { color: #ff5f56; }
   .unknown { color: #888; }
-  .meta { color: #999; font-size: 0.9rem; margin-bottom: 2rem; }
+  .card .ts { color: #777; font-size: 0.75rem; margin-top: 0.4rem; }
   .workflows { list-style: none; padding: 0; }
   .workflows li { border-bottom: 1px solid #222; padding: 0.6rem 0; }
   .workflows a { color: #7fb3ff; text-decoration: none; }
@@ -24,13 +27,27 @@
 </style>
 </head>
 <body>
-<h1>Federation Simulator</h1>
-<div class="status unknown" id="state">loading</div>
-<div class="meta" id="meta">fetching badge</div>
+<h1>Federation Gate Wall</h1>
+<div class="wall" id="wall"></div>
 <h1>Workflow Gates</h1>
 <ul class="workflows" id="list"></ul>
 <script>
-const BADGE_URL = "https://raw.githubusercontent.com/doitupsolutions810-crow/control12-workspace/main/.github/badges/simulator.json";
+const OWNER = "doitupsolutions810-crow";
+const REPO = "control12-workspace";
+const BADGE_BASE = "https://raw.githubusercontent.com/" + OWNER + "/" + REPO + "/main/.github/badges/";
+const RUNS = "https://github.com/" + OWNER + "/" + REPO + "/actions/workflows/";
+const BADGES = [
+  "simulator",
+  "commercial-ci",
+  "evolution-mesh-release",
+  "federation-simulator-ci",
+  "genome-snapshot",
+  "pages",
+  "preamble-anchor-polling",
+  "ratification-seal",
+  "rootless-oci-host-rehearsal",
+  "self-hosted-probe"
+];
 const WORKFLOWS = [
   "commercial-ci",
   "evolution-mesh-release",
@@ -43,34 +60,56 @@ const WORKFLOWS = [
   "self-hosted-probe",
   "simulator-badge"
 ];
-const RUNS = "https://github.com/doitupsolutions810-crow/control12-workspace/actions/workflows/";
+
+async function loadBadge(name) {
+  try {
+    const res = await fetch(BADGE_BASE + name + ".json?t=" + Date.now());
+    if (!res.ok) throw new Error("missing");
+    const data = await res.json();
+    return { name: name, status: data.status || "unknown", timestamp: data.timestamp || null, message: data.message || "" };
+  } catch (e) {
+    return { name: name, status: "unknown", timestamp: null, message: "badge not published" };
+  }
+}
 
 async function load() {
+  const wall = document.getElementById("wall");
+  const results = await Promise.all(BADGES.map(loadBadge));
+  results.forEach(b => {
+    const card = document.createElement("div");
+    card.className = "card";
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = b.name;
+    const state = document.createElement("div");
+    state.className = "state " + b.status;
+    state.textContent = b.status.toUpperCase();
+    const ts = document.createElement("div");
+    ts.className = "ts";
+    ts.textContent = b.timestamp ? new Date(b.timestamp).toLocaleString() : b.message;
+    card.appendChild(name);
+    card.appendChild(state);
+    card.appendChild(ts);
+    wall.appendChild(card);
+  });
   const list = document.getElementById("list");
   WORKFLOWS.forEach(name => {
     const li = document.createElement("li");
+    const dot = document.createElement("span");
+    dot.className = "dot unknown";
     const a = document.createElement("a");
     a.href = RUNS + name + ".yml";
     a.target = "_blank";
     a.rel = "noreferrer";
     a.textContent = name;
+    li.appendChild(dot);
     li.appendChild(a);
     list.appendChild(li);
   });
-  try {
-    const res = await fetch(BADGE_URL + "?t=" + Date.now());
-    if (!res.ok) throw new Error("badge missing");
-    const data = await res.json();
-    const state = document.getElementById("state");
-    const meta = document.getElementById("meta");
-    state.className = "status " + (data.status || "unknown");
-    state.textContent = (data.status || "unknown").toUpperCase();
-    const ts = data.timestamp ? new Date(data.timestamp).toLocaleString() : "no timestamp";
-    meta.textContent = "last run: " + ts + (data.message ? " — " + data.message : "");
-  } catch (e) {
-    document.getElementById("state").textContent = "UNAVAILABLE";
-    document.getElementById("meta").textContent = "badge file not yet published";
-  }
+  results.forEach((b, i) => {
+    const dot = list children[i].querySelector(".dot");
+    if (dot) dot.className = "dot " + b.status;
+  });
 }
 load();
 </script>
