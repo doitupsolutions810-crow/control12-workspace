@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "label": "simulator",
+  "message": "passing",
+  "color": "brightgreen",
+  "last_green": "2026-12-05T00:22:50Z",
+  "rounds": 100,
+  "meshes": 4,
+  "seals_verified": true
+}
